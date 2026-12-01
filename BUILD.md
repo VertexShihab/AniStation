@@ -114,8 +114,11 @@ Android screenshots) + the 04:49 follow-up (left-click = fullscreen).
   (s4.anilist.co 403); one click was swallowed while the chrome was
   waking (known VM quirk — the retry worked); a ~16 s black stretch on
   the shiro dub stream was a dark scene, frames returned after it.
-- **Build:** committed to main + tag `v0.4.1` pushed 2026-12-02 (user
-  authorised in advance). Actions run: _see parent report_.
+- **Build:** committed to main (`b868814`) + tag `v0.4.1` pushed
+  2026-12-02 (user authorised in advance). Actions run **46766369942**
+  (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46766369942)
+  — status `queued` at push time; installers appear there when it
+  finishes. No GitHub release, no upload.
 
 ## Status: v0.4.0 — full premium + unslop redesign (2026-12-02, local only)
 
