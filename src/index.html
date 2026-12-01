@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AniStation Desktop</title>
+<link rel="stylesheet" href="styles.css">
+<script src="vendor/hls.min.js"></script>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand" id="brand">AniStation <span>Desktop</span></div>
+  <div class="search-wrap">
+    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off">
+    <div id="suggestBox" class="suggest hidden"></div>
+  </div>
+  <nav>
+    <button id="navHome" class="nav-btn active">Home</button>
+    <button id="navMyList" class="nav-btn">My List</button>
+  </nav>
+</header>
+
+<main id="app">
+  <!-- HOME -->
+  <section id="view-home" class="view">
+    <div id="continueRow" class="row hidden"><h2>Continue Watching</h2><div class="cards" id="continueCards"></div></div>
+    <div id="homeLoading" class="loading">Loading…</div>
+    <div id="homeError" class="error hidden"></div>
+    <div class="row hidden" id="rowRecent"><h2>Recent Episodes</h2><div class="cards" id="cardsRecent"></div></div>
+    <div class="row hidden" id="rowTrending"><h2>Trending</h2><div class="cards" id="cardsTrending"></div></div>
+    <div class="row hidden" id="rowPopular"><h2>Popular</h2><div class="cards" id="cardsPopular"></div></div>
+    <div class="row hidden" id="rowTop10"><h2>Top 10</h2><div class="cards" id="cardsTop10"></div></div>
+  </section>
+
+  <!-- SEARCH -->
+  <section id="view-search" class="view hidden">
+    <h2 id="searchTitle">Search results</h2>
+    <div id="searchLoading" class="loading hidden">Searching…</div>
+    <div id="searchError" class="error hidden"></div>
+    <div class="cards grid" id="cardsSearch"></div>
+    <div class="pager"><button id="prevPage">← Prev</button><span id="pageInfo"></span><button id="nextPage">Next →</button></div>
+  </section>
+
+  <!-- DETAILS -->
+  <section id="view-details" class="view hidden">
+    <div id="detailsLoading" class="loading">Loading…</div>
+    <div id="detailsError" class="error hidden"></div>
+    <div id="detailsBody" class="hidden">
+      <div id="bannerWrap"><img id="dBanner" alt=""><div class="banner-fade"></div></div>
+      <div class="details-main">
+        <img id="dCover" alt="">
+        <div class="details-info">
+          <h1 id="dTitle"></h1>
+          <div id="dMeta" class="meta"></div>
+          <div id="dGenres" class="genres"></div>
+          <p id="dDesc"></p>
+          <div class="details-actions">
+            <button id="dWatch" class="btn primary">▶ Watch</button>
+            <button id="dMyList" class="btn">+ My List</button>
+            <span id="dNextAiring" class="airing"></span>
+          </div>
+          <div id="dLinks" class="links"></div>
+        </div>
+      </div>
+      <div class="details-sections">
+        <div class="sec" id="secWatchOrder"><h3>Watch Order</h3><div class="cards" id="cardsWatchOrder"></div></div>
+        <div class="sec" id="secEpisodes"><h3>Episodes <span class="ep-toggle"><button id="epSub" class="chip active">Sub</button><button id="epDub" class="chip">Dub</button></span></h3><div id="epGrid" class="ep-grid"></div></div>
+        <div class="sec" id="secRelations"><h3>Relations</h3><div class="cards" id="cardsRelations"></div></div>
+        <div class="sec" id="secRecs"><h3>Recommendations</h3><div class="cards" id="cardsRecs"></div></div>
+        <div class="sec" id="secChars"><h3>Characters</h3><div class="cards" id="cardsChars"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLAYER -->
+  <section id="view-player" class="view hidden">
+    <div class="player-layout">
+      <div class="player-col">
+        <div class="player-top"><button id="backBtn" class="btn">← Back</button><span id="pTitle"></span></div>
+        <div id="playerWrap">
+          <video id="video" playsinline></video>
+          <div id="playerLoading" class="player-overlay hidden">Loading stream…</div>
+          <div id="playerError" class="player-overlay error hidden"></div>
+          <div id="skipBox" class="hidden"><button id="skipBtn">Skip Intro</button></div>
+          <div id="controls">
+            <button id="btnPlay" class="ctl">⏸</button>
+            <button id="btnPrevEp" class="ctl" title="Previous episode">⏮</button>
+            <button id="btnNextEp" class="ctl" title="Next episode">⏭</button>
+            <span id="timeLabel" class="time">0:00 / 0:00</span>
+            <input id="seekBar" type="range" min="0" max="1000" value="0">
+            <button id="btnMute" class="ctl">🔊</button>
+            <input id="volBar" type="range" min="0" max="100" value="100">
+            <button id="btnFull" class="ctl" title="Fullscreen">⛶</button>
+          </div>
+        </div>
+        <div class="player-under">
+          <div class="picker-group"><label>Server</label><div id="serverList" class="chips"></div></div>
+          <div class="picker-group"><label>Quality</label><div id="qualityList" class="chips"></div></div>
+          <div class="picker-group"><label>Audio</label><div id="audioList" class="chips"></div></div>
+          <div class="picker-group"><label>Subtitles</label><div id="subList" class="chips"></div></div>
+        </div>
+      </div>
+      <aside class="ep-side">
+        <h3 id="sideTitle">Episodes</h3>
+        <div class="ep-toggle side"><button id="sideSub" class="chip active">Sub</button><button id="sideDub" class="chip">Dub</button></div>
+        <div id="sideEpGrid" class="ep-grid side"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- MY LIST -->
+  <section id="view-mylist" class="view hidden">
+    <h2>My List</h2>
+    <div class="cards grid" id="cardsMyList"></div>
+    <p id="mylistEmpty" class="muted hidden">Nothing saved yet — open an anime and press “+ My List”.</p>
+  </section>
+</main>
+
+<div id="toast" class="hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
