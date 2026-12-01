@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.3.1 — My List, Watch History, Downloads.
+/* AniStation Desktop v0.4.0 — My List, Watch History, Downloads.
  * My List: poster grid + status filter chips (Watching / Plan to watch /
  * Completed / On hold / Dropped / Rewatching); each item keeps its status
  * (change it from the card's status menu). Watch History: full list,
@@ -57,7 +57,7 @@
     menu.innerHTML = "";
     ["Watching", "Plan to watch", "Completed", "On hold", "Dropped", "Rewatching"].forEach((s) => {
       const b = document.createElement("button");
-      b.textContent = (item.listStatus === s ? "✓ " : "") + s;
+      b.innerHTML = (item.listStatus === s ? `${ICO.check} ` : "") + esc(s);
       b.onclick = () => {
         menu.classList.add("hidden");
         const list = myList();
@@ -143,7 +143,7 @@
     try {
       dlItems = await invoke("dl_list");
     } catch (e) {
-      if (!quiet) toast("Downloads unavailable: " + e);
+      if (!quiet) toast("Downloads unavailable right now.");
       dlItems = [];
     }
     renderDownloadList();
@@ -168,7 +168,7 @@
       row.innerHTML = `<img src="${esc(imgUrl(g.cover || ""))}" data-raw="${esc(g.cover || "")}" alt="" loading="lazy">
         <div class="dl-info"><div class="dl-title">${esc(g.title)}</div>
         <div class="dl-sub">${g.eps.length} episode${g.eps.length > 1 ? "s" : ""} · ${done} downloaded</div></div>
-        <span class="chev" style="color:var(--muted)">›</span>`;
+        <span class="chev" style="color:var(--muted)">${ICO.chevronRight}</span>`;
       row.onclick = () => openDownloadList(g);
       listEl.appendChild(row);
     });
@@ -188,7 +188,7 @@
           <div class="dl-info"><div class="dl-title">Episode ${d.episode} (${esc(d.type_ || "sub")})</div>
           <div class="dl-sub">${state}</div>
           ${d.status === "downloading" ? `<div class="dl-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
-          ${d.status === "done" ? `<button class="btn small" data-play="1">▶ Play</button>` : ""}
+          ${d.status === "done" ? `<button class="btn small" data-play="1">${ICO.play} Play</button>` : ""}
           <button class="btn small" data-del="1">Delete</button>`;
         row.querySelector("[data-del]").onclick = async () => {
           if (await confirmDialog("Delete download?", `Delete Episode ${d.episode} of ${group.title} from this device?`, "Delete")) {
@@ -205,7 +205,7 @@
       if (!group.eps.length) body.innerHTML = `<p class="muted">No episodes downloaded for this anime.</p>`;
       const back = document.createElement("button");
       back.className = "btn small";
-      back.textContent = "← All downloads";
+      back.innerHTML = `${ICO.chevronLeft} All downloads`;
       back.style.marginTop = "14px";
       back.onclick = () => renderDownloads();
       body.appendChild(back);
@@ -225,7 +225,7 @@
         else toast("Offline player not ready — try again.");
       }, 600);
     } catch (e) {
-      toast("Offline playback failed: " + e);
+      toast("Offline playback failed. Try again.");
     }
   }
 })();

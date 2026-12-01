@@ -1,0 +1,195 @@
+/* AniStation Desktop v0.4.1 — player styles ONLY.
+ * Every player rule lives here (loaded after styles.css, so these win).
+ * The player is always dark (opaque black surface), in both themes.
+ * Chrome (top/bottom bars) and the settings panel use the Liquid Glass
+ * treatment from DESIGN_SYSTEM.md: blur(24px) saturate(1.4), translucent
+ * fill, hairline border. No center overlay controls exist any more —
+ * controls live ONLY in the bottom bar. v0.4.1: the settings panel is
+ * compact (Android-style rows) and picker rows open a small inline
+ * box anchored to the row; no native `title` tooltips (black boxes). */
+
+/* --- wrap / video --- */
+#playerSlot { display: none; } /* details-page slot is only a hidden parking spot */
+#playerWrap { position: relative; background: #000; border-radius: 16px; overflow: hidden;
+  aspect-ratio: 16/9; max-height: 72vh; }
+#video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+#video::cue { background: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
+
+/* --- overlays (loading / error) --- */
+.player-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.7); color: #fff; font-size: 15px; text-align: center; padding: 20px; z-index: 8; }
+.player-overlay.error { color: #fca5a5; }
+.spinner { width: 44px; height: 44px; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff;
+  border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- idle auto-hide --- */
+#playerWrap.idle { cursor: none; }
+#playerWrap.idle .p-chrome { opacity: 0; pointer-events: none; }
+#playerWrap.idle .p-sheet, #playerWrap.idle .p-sheet-backdrop, #playerWrap.idle .p-sheet-pop { opacity: 0; pointer-events: none; }
+
+/* --- chrome: Liquid Glass top + bottom bars --- */
+.p-chrome { transition: opacity .25s; z-index: 6;
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  background: rgba(20,20,22,.72); }
+.p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px;
+  padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.p-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 22px 18px;
+  border-top: 1px solid var(--line); }
+.p-logo { width: 32px; height: 32px; border-radius: 8px; flex: 0 0 auto; }
+.p-title-block { flex: 1; min-width: 0; margin-left: 2px; }
+.p-title { color: #fff; font-size: 17px; font-weight: 700; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.p-sub { color: rgba(255,255,255,.72); font-size: 12px; margin-top: 1px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- buttons: SVG only --- */
+.p-btn { background: rgba(0,0,0,.35); border: none; color: #fff; font-size: 20px; width: 44px; height: 44px;
+  border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.p-btn:hover { background: rgba(255,255,255,.22); }
+.p-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.p-btn svg { width: 20px; height: 20px; }
+.p-btn.fs-on { background: rgba(255,255,255,.28); }
+.p-btn.p-cc { font-size: 13px; font-weight: 800; letter-spacing: .5px; }
+.p-aspect { width: auto; padding: 0 12px; border-radius: 19px; font-size: 13px; font-weight: 700; }
+
+/* --- seek flash on double-click seek --- */
+.p-flash { position: absolute; top: 50%; transform: translateY(-50%); color: #fff; font-size: 15px; font-weight: 700;
+  background: rgba(0,0,0,.5); padding: 8px 14px; border-radius: 16px; opacity: 0; pointer-events: none; }
+.p-flash.go { animation: flash 0.7s ease-out; }
+.p-flash-l { left: 12%; } .p-flash-r { right: 12%; }
+@keyframes flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+
+/* --- bottom bar: seek + controls --- */
+.p-seek-row { display: flex; align-items: center; gap: 10px; }
+.p-time { color: #eee; font-size: 12px; white-space: nowrap; }
+.p-seek { flex: 1; position: relative; height: 18px; display: flex; align-items: center; cursor: pointer; }
+.p-seek .track { position: relative; width: 100%; height: 5px; background: rgba(255,255,255,.35); border-radius: 3px; }
+.p-seek .buf { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,255,255,.5); border-radius: 3px; width: 0; }
+.p-seek .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--red); border-radius: 3px; width: 0; }
+.p-seek .thumb { position: absolute; top: 50%; width: 13px; height: 13px; background: var(--red);
+  border-radius: 50%; transform: translate(-50%, -50%); left: 0; }
+.p-seek .tip { position: absolute; bottom: 20px; transform: translateX(-50%); background: rgba(0,0,0,.85);
+  color: #fff; font-size: 11px; padding: 3px 8px; border-radius: 6px; opacity: 0; pointer-events: none; white-space: nowrap; }
+.p-seek .tip.on { opacity: 1; }
+.p-seek .mark { position: absolute; top: -2px; width: 3px; height: 9px; background: #ffd60a; border-radius: 2px; transform: translateX(-50%); }
+.p-controls { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.p-controls .spacer { flex: 1; }
+.p-vol { width: 80px; accent-color: #fff; }
+
+/* --- skip intro / outro --- */
+#skipBox { position: absolute; right: 16px; bottom: 92px; z-index: 7; }
+#skipBtn { background: rgba(255,255,255,.94); color: #111; border: none; padding: 9px 16px;
+  border-radius: 8px; font-weight: 700; font-size: 14px; cursor: pointer; }
+
+/* --- in-player toast --- */
+.p-toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.8);
+  color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 16px; z-index: 9; pointer-events: none; }
+
+/* --- settings panel (v0.4.1): COMPACT top-right Liquid Glass panel,
+ * Android-style rows (icon + label left, current value right), ~480px
+ * tall, no scroll. Picker rows open the inline .p-sheet-pop box.
+ * The backdrop is transparent — it only catches clicks outside the
+ * panel to close it. --- */
+.p-sheet-backdrop { position: absolute; inset: 0; z-index: 9; background: transparent; }
+.p-sheet { position: absolute; top: 76px; right: 16px; left: auto; transform: none; z-index: 10;
+  width: min(330px, calc(100% - 32px)); max-height: calc(100% - 96px); overflow-y: auto;
+  padding: 14px 16px 16px;
+  background: rgba(20,20,22,.72);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid var(--line); border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+.p-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.p-sheet h4 { margin: 4px 0; font-size: 17px; color: #fff; }
+.sheet-x { background: rgba(255,255,255,.08); border: none; color: #fff; width: 32px; height: 32px;
+  border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.sheet-x:hover { background: rgba(255,255,255,.22); }
+.sheet-x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sheet-x svg { width: 16px; height: 16px; }
+.p-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 0; border-bottom: 1px solid #262628; }
+.p-sheet-row:last-child { border-bottom: none; }
+.p-sheet-row .row-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; }
+.p-sheet-row .row-ico { flex: 0 0 auto; width: 20px; height: 20px; color: rgba(255,255,255,.85);
+  display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+.p-sheet-row .row-ico svg { width: 18px; height: 18px; }
+.p-sheet-row .row-ico .cc-mark { font-size: 11px; font-weight: 800; letter-spacing: .5px; }
+.p-sheet-row .lbl { color: #eee; font-size: 14px; font-weight: 600; }
+.p-sheet-row .val { color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.45; text-align: left; }
+/* --- compact settings rows (v0.4.1, Android-style): one line, icon +
+ * label left, current value right. Picker rows are buttons; the value
+ * is muted, the chevron hints the inline box. --- */
+.p-set-row { display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 12px 2px; background: none; border: none; border-bottom: 1px solid #262628;
+  cursor: pointer; text-align: left; color: #eee; }
+.p-set-row .row-ico { flex: 0 0 auto; width: 20px; height: 20px; color: rgba(255,255,255,.85);
+  display: inline-flex; align-items: center; justify-content: center; }
+.p-set-row .row-ico svg { width: 18px; height: 18px; }
+.p-set-row .row-ico .cc-mark { font-size: 11px; font-weight: 800; letter-spacing: .5px; }
+.p-set-row .lbl { flex: 1; min-width: 0; color: #eee; font-size: 14px; font-weight: 600; }
+.p-set-row .row-val { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.p-set-row .row-chev { flex: 0 0 auto; color: var(--muted); display: inline-flex; }
+.p-set-row .row-chev svg { width: 16px; height: 16px; }
+.p-set-row:hover .lbl { color: #fff; }
+.p-set-row:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
+.p-set-row:disabled { opacity: .45; cursor: default; }
+.p-sheet-foot { color: var(--muted); font-size: 12px; padding: 10px 2px 2px; }
+/* --- inline picker box (v0.4.1): small box anchored to the clicked
+ * row, same width as the panel, floating over the rows below —
+ * the panel itself never grows. Selected option is a white pill,
+ * like the Android pickers. --- */
+.p-sheet-pop { position: absolute; z-index: 12; max-height: min(420px, calc(100% - 100px));
+  overflow-y: auto; padding: 6px;
+  background: rgba(20,20,22,.78);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+.p-pop-opt { display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 12px; background: none; border: none; border-radius: 10px;
+  cursor: pointer; text-align: left; color: #eee; }
+.p-pop-opt:hover { background: rgba(255,255,255,.08); }
+.p-pop-opt:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.p-pop-opt .opt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.p-pop-opt .opt-name { font-size: 14px; font-weight: 600; }
+.p-pop-opt .opt-desc { font-size: 12px; color: var(--muted); margin-top: 1px; }
+.p-pop-opt .opt-check { flex: 0 0 auto; color: #000; display: inline-flex; }
+.p-pop-opt .opt-check svg { width: 18px; height: 18px; }
+.p-pop-opt.active { background: #fff; color: #000; }
+.p-pop-opt.active .opt-desc { color: rgba(0,0,0,.6); }
+.switch { position: relative; width: 46px; height: 26px; flex: 0 0 46px; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch .sl { position: absolute; inset: 0; background: #3a3a3c; border-radius: 13px; transition: background .2s ease; cursor: pointer; }
+.switch .sl::before { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px;
+  background: #fff; border-radius: 50%; transition: transform .2s ease; }
+.switch input:checked + .sl { background: var(--green); }
+.switch input:checked + .sl::before { transform: translateX(20px); }
+
+/* --- full-window player surface --- */
+.player-popup { position: fixed; inset: 0; z-index: 120; background: #000;
+  display: flex; align-items: center; justify-content: center; }
+.player-popup-card { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.player-popup-card #playerWrap { width: 100%; max-height: 100%; max-width: 100%;
+  border-radius: 0; box-shadow: none; }
+/* VLC-style aspect ratios: the wrap's box changes, video letterboxes. */
+#playerWrap[data-aspect="16:10"] { aspect-ratio: 16/10; }
+#playerWrap[data-aspect="16:9"] { aspect-ratio: 16/9; }
+#playerWrap[data-aspect="4:3"] { aspect-ratio: 4/3; }
+#playerWrap[data-aspect="21:9"] { aspect-ratio: 21/9; }
+#playerWrap[data-aspect="1:1"] { aspect-ratio: 1/1; }
+#playerWrap[data-aspect="5:4"] { aspect-ratio: 5/4; }
+
+/* --- mini player: same video, re-parented --- */
+#miniPlayer #playerWrap { border-radius: 0; max-height: none; aspect-ratio: 16/9; }
+
+/* --- reduced transparency / motion --- */
+@media (prefers-reduced-transparency), (prefers-contrast: more) {
+  .p-chrome, .p-sheet { backdrop-filter: none; -webkit-backdrop-filter: none; background: #141416; }
+}
+@media (prefers-reduced-motion) {
+  .spinner { animation: none; }
+  .p-flash.go { animation: none; }
+  .p-chrome, .switch .sl, .switch .sl::before { transition: none; }
+}

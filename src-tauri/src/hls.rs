@@ -309,9 +309,11 @@ pub async fn start_proxy(state: Arc<ProxyState>) -> Result<u16, String> {
     Ok(port)
 }
 
-/// One HTTP/1.0-ish request on a proxy connection. Only `GET /hls?url=…`
-/// is served; everything else is 404. Responses are `Connection: close`,
-/// which is all hls.js needs.
+/// One HTTP/1.0-ish request on a proxy connection. Serves `GET /hls?url=…`
+/// (playlists/segments), `GET /sub?url=…` (subtitles), `GET /img?url=…`
+/// (images) and `GET /dl/<id>/<file>` (offline downloads); everything
+/// else is 404. Responses are `Connection: close`, which is all hls.js
+/// needs.
 async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<(), String> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
@@ -395,6 +397,51 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
             }
         };
         return respond(&mut stream, 200, &ctype, &body).await;
+    }
+    // Subtitle proxy: `GET /sub?url=…` fetches a subtitle file (.vtt/.ass/
+    // .srt) with the SAME per-playback headers the HLS proxy uses
+    // (Referer/Origin/User-Agent from the sources response). The old
+    // frontend path (`fetch_text`) sent only a User-Agent, so hosts that
+    // check Referer (e.g. mimi's .vtt host) answered 403 and subtitles
+    // failed. The body is served as text so the frontend can convert
+    // ASS/SRT to WebVTT before building a blob track. Errors are generic
+    // on purpose: the upstream URL must never leak into a response.
+    if target.starts_with("/sub?") {
+        let query = target.trim_start_matches("/sub?");
+        let params: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .collect();
+        let upstream = match params.get("url") {
+            Some(u) if !u.is_empty() => u.clone(),
+            _ => return respond(&mut stream, 400, "text/plain", b"missing url").await,
+        };
+        let headers = {
+            let guard = state.ctx.lock().await;
+            match guard.as_ref() {
+                Some(ctx) if !ctx.headers.is_empty() => ctx.headers.clone(),
+                _ => default_headers(),
+            }
+        };
+        let mut req = state.client.get(&upstream);
+        for (k, v) in &headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(_) => {
+                return respond(&mut stream, 502, "text/plain", b"subtitle fetch failed").await;
+            }
+        };
+        if !resp.status().is_success() {
+            return respond(&mut stream, 502, "text/plain", b"subtitle fetch failed").await;
+        }
+        let body = match resp.bytes().await {
+            Ok(b) => b,
+            Err(_) => {
+                return respond(&mut stream, 502, "text/plain", b"subtitle fetch failed").await;
+            }
+        };
+        return respond(&mut stream, 200, sub_content_type(&upstream), &body).await;
     }
     if !target.starts_with("/hls?") {
         return respond(&mut stream, 404, "text/plain", b"not found").await;
@@ -507,6 +554,19 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
         "video/mp2t"
     };
     respond(&mut stream, 200, ctype, &body).await
+}
+
+/// Content-Type for a proxied subtitle file, by extension. `.vtt` is
+/// served as WebVTT; anything else (`.ass`/`.srt`) is plain text for the
+/// frontend converter.
+pub fn sub_content_type(url: &str) -> &'static str {
+    let lower = url.to_ascii_lowercase();
+    let path = lower.split('?').next().unwrap_or(&lower);
+    if path.ends_with(".vtt") {
+        "text/vtt"
+    } else {
+        "text/plain; charset=utf-8"
+    }
 }
 
 /// Content-Type for an offline-download file, by extension.
@@ -685,6 +745,26 @@ mod tests {
         assert!(decode_playlist(&ts, &key).is_none());
         // wrong key -> not a playlist
         assert!(decode_playlist(cipher_b64.as_bytes(), &[0u8; 32]).is_none());
+    }
+
+    #[test]
+    fn sub_content_type_by_extension() {
+        assert_eq!(
+            sub_content_type("https://example.invalid/subs/eng-4.vtt"),
+            "text/vtt"
+        );
+        assert_eq!(
+            sub_content_type("https://example.invalid/subs/eng-4.vtt?token=abc"),
+            "text/vtt"
+        );
+        assert_eq!(
+            sub_content_type("https://example.invalid/subs/sub.ass"),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(
+            sub_content_type("https://example.invalid/subs/sub.srt"),
+            "text/plain; charset=utf-8"
+        );
     }
 
     #[test]

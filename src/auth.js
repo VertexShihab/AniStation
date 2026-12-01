@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.3.1 — Auth screen (Route$Auth).
+/* AniStation Desktop v0.4.0 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — system browser + PKCE via the web client ID
  *      found in the APK. The code exchange needs the client secret, which
@@ -20,15 +20,21 @@
     panels.forEach((p) => $(p).classList.toggle("hidden", p !== id));
   }
   function showAuth(fromYou) {
-    // If an account already exists (re-opened from You), offer Close.
+    // Full-screen auth (v0.4.0): no titlebar, no sidebar, no shell —
+    // just the auth card on a full-window surface (inset: 0).
     $("authClose").classList.toggle("hidden", !settings.account);
     showPanel("authMain");
     screen.classList.remove("hidden");
+    els.titlebar.classList.add("hidden");
     els.shell.classList.add("hidden");
+    // The create-account avatar starts as the neutral guest avatar.
+    const acAv = $("acAvatar");
+    if (acAv && !acAv.dataset.chosen) acAv.innerHTML = window.avatarHtml ? avatarHtml("") : "";
   }
   function hideAuth() {
     clearInterval(googlePoll);
     screen.classList.add("hidden");
+    els.titlebar.classList.remove("hidden");
     els.shell.classList.remove("hidden");
   }
   function enterApp() {
@@ -65,7 +71,8 @@
           c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
           c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
           newAvatar = c.toDataURL("image/jpeg", 0.85);
-          $("acAvatar").src = newAvatar;
+          $("acAvatar").innerHTML = window.avatarHtml ? avatarHtml(newAvatar) : "";
+          $("acAvatar").dataset.chosen = "1";
         };
         img.src = r.result;
       };
@@ -82,7 +89,7 @@
     if (!handle) { msg.textContent = "Enter a username / handle."; return; }
     if (!handle.startsWith("@")) handle = "@" + handle;
     settings.account = { type: "local", createdAt: Date.now() };
-    settings.profile = { name, handle, avatar: newAvatar || "assets/profile.jpg", bio };
+    settings.profile = { name, handle, avatar: newAvatar || "", bio };
     saveSettings();
     enterApp();
     toast(`Welcome, ${name}!`);
@@ -95,7 +102,7 @@
     try {
       await invoke("auth_google_start");
     } catch (e) {
-      showGoogleFail("Could not start Google sign-in: " + e);
+      showGoogleFail("Could not start Google sign-in. Try again.");
       return;
     }
     $("authGoogleMsg").textContent = "A browser window opened — sign in with Google there, then come back here.";
@@ -120,7 +127,7 @@
             const handle = "@" + (p.email || "user").split("@")[0];
             settings.account = { type: "google", createdAt: Date.now(),
               google: { email: p.email || "", name: p.name || "", picture: p.picture || "", accessToken: res.accessToken || "" } };
-            settings.profile = { name: p.name || p.email || "Google user", handle, avatar: p.picture || "assets/profile.jpg", bio: "" };
+            settings.profile = { name: p.name || p.email || "Google user", handle, avatar: p.picture || "", bio: "" };
             saveSettings();
             enterApp();
             toast(`Signed in with Google as ${p.name || p.email}`);
@@ -132,11 +139,11 @@
               "Nothing was signed in. Your local account is ready instead.");
           }
         } catch (e) {
-          showGoogleFail("Google sign-in could not be completed: " + e + " Nothing was signed in — use a local account instead.");
+          showGoogleFail("Google sign-in could not be completed. Nothing was signed in — use a local account instead.");
         }
       } else if (st.status === "error") {
         clearInterval(googlePoll);
-        showGoogleFail("Google sign-in failed in the browser: " + (st.error || "unknown error") + " Nothing was signed in.");
+        showGoogleFail("Google sign-in failed in the browser. Nothing was signed in.");
       }
     }, 1500);
   };

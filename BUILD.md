@@ -2,7 +2,507 @@
 
 Tauri v2 (Rust) desktop app for AniStation (Android v3.5.1), built from the
 APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
-`API_MAP.md`). **Local source only — no GitHub repo, no Drive upload.**
+`API_MAP.md`). **v0.4.1 pushed to GitHub + tagged (2026-12-02, user
+authorised the build: "Kaj shes hole build kore niyo"). No GitHub release,
+no Drive/Muse-storage upload.**
+
+## Status: v0.4.1 — compact settings + inline pickers + click-to-fullscreen (2026-12-02)
+
+Round-5 feedback from `../anistation/USER_FEEDBACK_2026-12-02_4.md` (user's
+Android screenshots) + the 04:49 follow-up (left-click = fullscreen).
+**Pushed to main + tag v0.4.1 (see below); no release, no upload.**
+
+- **Settings panel — COMPACT, Android-style (`src/player.js`
+  `renderSheet`, `src/player.css`):** one short row each — icon + label
+  left, current value right: Quality / Audio track / Subtitles / Server /
+  Aspect ratio / Download / Playback speed, then Auto Skip + Auto Next
+  toggle rows, then a one-line diagnostics footer ("Stream started in
+  Xs"). The long Keyboard-shortcuts row is gone (shortcuts live in You →
+  Player settings). Panel stays top-right Liquid Glass, ~490px tall, no
+  scroll. Rows are buttons; clicking one opens its options in a SMALL
+  BOX right there (`#pSheetPop`, `.p-sheet-pop` — same width as the
+  panel, anchored below the row or above it if no room, floating over
+  the rows below) — the panel itself never grows. Selected option is a
+  white pill with a check, like the Android pickers.
+- **Audio track — ALWAYS present, and it works:** the v0.4.0 build hid
+  the row when the provider reported no audio tracks. It is now always
+  shown: Japanese = sub, English = dub. Picking one calls
+  `setAudioType()` — the same code path as the B key: progress is saved
+  first, the type flips, servers reload, the stream resumes at the same
+  position. Verified live (below): sub → English switched the top bar
+  to "Dubbed · mimi", Audio row to "English", resumed at 12:13.
+- **Server row — same inline box:** Mimi / Shiro / Punch / Sora / Poko
+  with the descriptions verbatim from the user's Android screenshot
+  (dex strings only had "Hard sub, Fastest, High quality" and "Soft sub,
+  Good, Multi quality", so the screenshot texts are used): Mimi "High
+  quality, Soft sub, High accuracy", Shiro same, Punch "Multi-quality,
+  Hard sub, Medium accuracy", Sora "Multi-audio, Soft sub, Medium
+  accuracy", Poko "Multi-quality, Soft sub, High accuracy". Order is the
+  API's server order first, then the canonical rest. Picking one closes
+  the sheet and loads that server at the current position.
+- **Quality / Subtitles — same inline box:** Quality lists Auto + the
+  current hls.js levels (desc by height); Subtitles lists Off + the
+  tracks from the sources response. A row is hidden only when it
+  genuinely has zero options and no fallback — Audio never counts as
+  zero.
+- **Popover stays open (bug found + fixed during verification):** the
+  first Audio-box test showed the box closing by itself mid-playback —
+  background re-renders (`MANIFEST_PARSED`, `AUDIO_TRACKS_UPDATED`,
+  `AUDIO_TRACK_SWITCHED`, first-frame `playing`) called plain
+  `renderSheet()`, which closed any open box. `renderSheet(preservePop)`
+  now re-opens the same box, re-anchored to its rebuilt row, with fresh
+  values; only a plain call (panel just opened, option just chosen)
+  closes it. Re-verified: the Audio box stayed open for 15 s of
+  playback.
+- **Idle timer re-armed after the sheet closes (bug found + fixed
+  during verification):** while the sheet was open `wake()` never
+  scheduled the idle timer, and `closeSheet()` never re-armed it, so
+  the chrome stayed visible until the next mouse move. `closeSheet()`
+  now calls `wake()`.
+- **Left-click = fullscreen, never pause (`src/player.js`
+  `handleVideoClick`, 220 ms single/double-click disambiguation):**
+  while playing, a left-click on the video surface enters fullscreen;
+  the click never pauses (pause/resume stays Space/K). In fullscreen a
+  click toggles the chrome show/hide only — it does not pause and does
+  not exit fullscreen. Clicks on real controls (buttons, seekbar,
+  settings panel, popover) never trigger it — only the video surface.
+  Exiting stays F / Esc. All other keys unchanged (M mute, B sub/dub, F
+  fullscreen, A aspect, arrows seek/volume, Space/K pause).
+- **No more black tooltip boxes:** all native `title` attributes were
+  removed from player buttons in v0.4.1 prep (the user's PC screenshot
+  4405 proves the black "Settings" box happens on his real PC, not only
+  on the VM as first assumed). Buttons keep `aria-label`s.
+- **Edit Profile — verified working:** You → Edit Profile opens the
+  local-profile form (neutral avatar + Change photo, Name, Handle, Bio,
+  Save profile). Save tested end-to-end ("Profile saved" toast, You
+  page shows the new name). Guest keeps the neutral SVG avatar — the
+  user's photo is never used for Guest. Stale copy fixed: the note now
+  reads "There is no account in v0.4.1." (was "v0.2").
+
+### Verification log — v0.4.1 on the VM (Xvfb :99, 1360×860, 2026-12-02)
+- cargo check / clippy **0 warnings** / fmt clean; `cargo test` **27
+  passed, 2 ignored**; `node --check` all JS OK; 0 `console.log`.
+- BLEACH ep 1 (sub, mimi) resumed and played: 8:35 → 8:45 → 9:05 with
+  subtitles rendering; chrome auto-hides when idle.
+- Compact panel open while playing (`screenshots/v4-1-settings-compact.png`):
+  Quality 1080p, Audio track Japanese, Subtitles English, Server mimi,
+  Aspect ratio 16:10, Download Available, Playback speed 1.0x, Auto
+  Skip off, Auto Next on, "Stream started in 7.1s". No tooltip box.
+- Audio inline box (`screenshots/v4-1-audio-pop.png`): Japanese ✓
+  Subtitled (white pill) / English Dubbed, floating over the panel,
+  panel not grown. Stayed open for 15 s of playback after the fix.
+- Sub → English: top bar "Dubbed · mimi", Audio row "English", resumed
+  at 12:13 (not restarted). **mimi's dub stream for this episode then
+  failed** — "Playback error. Try another server." + Retry (error
+  overlay worked as designed, no raw URL). Server → Shiro (still dub):
+  **played with video + subtitles** 12:15 → 12:31 → 12:45/22:50
+  (`screenshots/v4-1-dub-playing.png`). So Audio works; mimi dub for
+  BLEACH ep 1 is currently broken provider-side. Worth re-checking on
+  his PC / another episode — the app handles it gracefully either way.
+- Server inline box (`screenshots/v4-1-server-pop.png`): all 5
+  providers with the Android descriptions (Mimi ✓, Shiro, Punch, Poko,
+  Sora).
+- Click → fullscreen (`screenshots/v4-1-fullscreen-click.png`):
+  single click on the video entered fullscreen at 13:34/23:14, video
+  kept playing (pause icon shown, fullscreen button flipped to the
+  exit/compress icon). Second click in fullscreen hid the chrome only
+  (video kept playing, still fullscreen — 13:58, still the exit icon).
+  Esc exited fullscreen (expand icon back), still playing at 14:07.
+- Edit Profile (`screenshots/v4-1-edit-profile.png`): form renders,
+  save works, name restored to "Guest" after the test.
+- VM-only quirks (not app bugs): covers still placeholder on the VM
+  (s4.anilist.co 403); one click was swallowed while the chrome was
+  waking (known VM quirk — the retry worked); a ~16 s black stretch on
+  the shiro dub stream was a dark scene, frames returned after it.
+- **Build:** committed to main + tag `v0.4.1` pushed 2026-12-02 (user
+  authorised in advance). Actions run: _see parent report_.
+
+## Status: v0.4.0 — full premium + unslop redesign (2026-12-02, local only)
+
+Round-3 + round-4 feedback from `../anistation/USER_FEEDBACK_2026-12-02_3.md`
+(the user's PC test of v0.3.1). The app shell was redesigned in parallel
+with the player rebuild (player.js / subtitles.js / hls.rs / player.css
+belong to the player track; this log covers the shell). **No push, no tag,
+no CI, no upload.**
+
+- **Design system (`DESIGN_SYSTEM.md`, single source of truth):** tokens
+  for dark + a genuinely premium light theme (hairline borders, soft
+  shadows, no flat grey washes; muted #6E6E73 on white ≈ 5.7:1, body
+  text ≥ 4.5:1). Liquid Glass ONLY on the functional layer (titlebar,
+  sticky appbar, sheets, toasts, popovers, confirm card) via
+  `backdrop-filter: blur(24px) saturate(1.4)` + translucent fill; content
+  cards/rows stay opaque. `prefers-reduced-motion` kills animation,
+  `prefers-reduced-transparency` / `prefers-contrast: more` fall back to
+  opaque fills. System font stack only.
+- **Icons (`src/icons.js` — ONE set):** 24×24 viewBox, stroke 1.75, round
+  caps/joins, fill none except heart/flame/star when active. Covers home,
+  schedule, heart, download, user, settings, menu, chevrons, refresh,
+  search, play/pause, volume/mute, x, check, plus, clock, star,
+  list, server, audio, trash, shield, bell, globe, file, link, external,
+  captions, thumbs up/down, skip, rewind/fwd-10, PiP, fullscreen,
+  guest avatar, and the real four-colour Google "G". Every text-glyph
+  icon across index.html + app.js + details.js + settings.js + auth.js +
+  library.js was replaced (menu/back/forward/refresh, nav, "See all ›",
+  pager arrows, Watch/Download buttons, like/dislike, kebab, sheet
+  closes, status checks, chevrons, score stars). The keyboard-shortcut
+  list still names arrow keys as text (literal key labels, like "CC").
+- **Logo / app icon:** the real APK icon (`src/assets/icon.png`,
+  black rounded-square, white stylised A) is now used everywhere — splash,
+  auth card, update sheet, About — replacing the white-circle text "A"
+  (`.splash-logo` / `.logo-mark`). Sidebar + player top bar already used
+  the image. No new icon was designed. The poster placeholder
+  (`poster-placeholder.svg`) lost its white "A" tile too (neutral image
+  glyph now).
+- **Home — FULLY YouTube-like:** the hero carousel is gone
+  (`heroEl` removed). Home = chips row (All + genres, active inverted)
+  + grids of YouTube cards in order: Continue Watching (progress bar +
+  "Episode N · Xm left"), Trending, Popular, then Recent as a grid.
+  Card: 16:9 thumb (duration badge, Airing pill) + 36px circular cover
+  avatar + title 14/600 (2 lines) + meta 12 muted
+  (`Studio-or-AniStation · ★ score · popularity views · relTime`).
+  Genre chips replace the grids with a filtered grid. Offline cache +
+  error states kept. Section headers are plain bold titles + count pill
+  + "See all" with an SVG chevron — no tinted icon tiles.
+- **Details redesign (both themes):** cover 150×212 radius 14 with
+  hairline border + shadow, title 24/800, meta 14 muted (amber SVG
+  star for the score), description 14/1.6, actions (Watch primary pill,
+  Add to list chooser, Download, like/dislike SVG thumbs + counts,
+  Audio, Server), pill tabs, episode rows (96×54 thumb, 14/700 title,
+  12 muted sub, progress bar). Light theme no longer flat/washed.
+- **No selection / copy:** `* { user-select: none }` app-wide,
+  `input, textarea, [contenteditable] { user-select: text }`, images
+  `-webkit-user-drag: none` (+ `draggable="false"` on card images).
+  Copy affordances removed: the details kebab "Copy link" item and the
+  bug-report "Copy report text" button (both used `navigator.clipboard`).
+- **Window drag:** the frameless window moves now — pointerdown on the
+  titlebar calls Tauri `startDragging()` unless the target is an
+  interactive child (button / input / avatar / window controls /
+  search). `core:window:allow-start-dragging` added to
+  `src-tauri/capabilities/default.json` (verified present in the
+  generated schema + the built binary). `data-tauri-drag-region` on the
+  header, `data-tauri-drag-region="false"` on interactive children.
+  Min/max/close unchanged.
+- **Guest avatar:** `src/assets/profile.jpg` DELETED from the repo (it
+  was the user's own photo bundled as the default avatar). Default
+  profile is now `{ name: "Guest", handle: "", avatar: "", bio: "" }`.
+  Every avatar surface (titlebar, You page, auth create form, edit
+  profile) shows a neutral designed SVG guest avatar
+  (`ICO.guestAvatar` — person silhouette in a circle) for a guest/null
+  account; a real account shows only the photo the user picked (or
+  their Google picture). No `assets/profile.jpg` fallback remains
+  anywhere in `src/`.
+- **Auth screen:** full-screen (`inset: 0`) — `showAuth()` hides the
+  titlebar AND the shell (sidebar included); `hideAuth()` restores both.
+  No search bar, no title, no chrome on the auth screen. Real icon
+  image at top, real Google "G" SVG on the sign-in button.
+- **Toasts / errors:** user-facing messages no longer carry raw errors —
+  "Could not load home: …" / "Search failed: …" / "Download failed to
+  start: …" / import/export/backup/location/disk errors are now short
+  plain sentences. (Subtitle toasts are the player track's item.)
+- **Version 0.4.0:** `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`,
+  sidebar footer, About, export/backup payloads, bug-report text.
+- **Kept from v0.3.1:** no emoji, no console window on Windows,
+  frameless window, prefetch, search placeholder fallback, My List
+  chooser, centered Download All sheet, Spotify-style titlebar behaviour,
+  YouTube Music-style sidebar structure (logo, nav, MY LISTS with
+  counts, Settings at bottom, hamburger collapse).
+
+### Verification log — v0.4.0 on the VM (Xvfb :99, 1360×860, 2026-12-02)
+
+`cargo check` clean, `cargo clippy --all-targets` 0 warnings,
+`cargo fmt --check` clean, `cargo test` 27 passed / 0 failed / 2 ignored
+(live API), `node --check` on all 8 JS files clean, no `console.log` in
+app JS. Screenshots `screenshots/v4-a*.png` (shell) and `v4-p*.png`
+(player track).
+
+- **Auth (light, fresh profile, Xvfb :98):** `v4-a00-auth.png` — full-screen,
+  no titlebar/sidebar/search; real icon image at top, real Google "G" SVG
+  on the sign-in button. Create-account form shows the neutral guest SVG
+  avatar (no photo). Typing + validation work ("Enter a display name.",
+  "Enter a username / handle."). A local account was created ("Test
+  User" / @testuser) and reached home — the light home below.
+- **Home light:** `v4-a01-home-light.png` — white sidebar + hairline
+  border, chips (All = inverted dark pill), Trending grid with Airing
+  pills, duration badges, circular cover avatars, meta
+  "AniStation · ★ 7.4 · 57.8K views · 2026", "See all" pill with SVG
+  chevron, guest SVG avatar in the titlebar, sidebar footer v0.4.0.
+  No flat grey washes; cards read as white on #F5F5F7.
+- **Details light:** `v4-a02-details-light.png` — cover with shadow,
+  24/800 title, amber SVG star 7.4, Watch/Add-to-list dark pills,
+  Download/like/dislike/Audio/Server light pills with SVG icons, green
+  next-episode line, description, genre chips, pill tabs, Sub/Dub,
+  white episode rows with hairline + soft shadow and SVG kebab.
+- **You light:** `v4-a03-you-light.png` — "Test User" with the guest SVG
+  avatar (account has no photo), all rows with SVG icons + SVG chevrons,
+  About "v0.4.0", Appearance "System".
+- **Home dark (shared profile, has history):** `v4-a05-home-dark.png` —
+  pure black bg, Continue Watching (3) with red progress bars under the
+  thumbs (verified by zoom: red fill on a grey track) + "Episode 1 ·
+  17m left · 4 mins ago", then Trending. (The shared profile's stored
+  appearance is Dark; a fresh profile defaults to System, which is light
+  on this VM — that is how the light shots above were taken.)
+- **Details dark:** `v4-a06-details-dark.png` — same layout on black,
+  #1C1C1E rows. "Show more" (a `.link-btn`) was clicked and the
+  description expanded, proving link-button clicks work.
+- **Sidebar collapse:** `v4-a07-sidebar-collapsed.png` — hamburger
+  collapses to an icon-only rail (logo, nav, Settings at bottom),
+  content widens to 5 columns. Expanded again afterwards, restoring the
+  shared profile to its prior state.
+- **You dark:** `v4-a08-you-dark.png` — Guest profile with the neutral
+  SVG avatar, Appearance "Dark", rows #1C1C1E with hairlines.
+- **Auth dark:** `v4-a09-auth-dark.png` — full-screen on black, white
+  Google button with the real "G" SVG, "Continue as guest", "✕ Close"
+  with an SVG x. Guest entry verified from this screen.
+- **Window drag smoke test:** mousedown on the titlebar + move + mouseup
+  — no crash, app stayed responsive (the relTime ticked from "4 mins
+  ago" to "5 mins ago"). The window did not visibly move: under the
+  WM-less Xvfb there is no window manager to perform the move, so the
+  actual drag still needs the user's Windows test (same caveat as
+  maximize in v0.3.0). `startDragging()` is wired + the capability is
+  in the binary; nothing in the VM run contradicts it.
+- **`.link-btn` hit area (post-verification fix):** while testing,
+  clicks at y=518 kept missing "Continue as guest" — measured afterwards,
+  the link text sits at y≈490–499 and the button had `padding: 0`, so the
+  misses were my coordinate estimates landing in the gap below the text,
+  not an app bug (a click dead-centre on the text worked every time).
+  `.link-btn` now has `padding: 4px 6px` (4 uses: guest link, Back,
+  Close, Show more — all standalone text links, no layout impact);
+  guest entry re-verified after the change.
+- **Environment notes:** the debug binary loads its frontend from the
+  dev server (localhost:1420), so the run needed
+  `python3 -m http.server 1420 --directory src` (the player track's
+  server had been stopped). Mid-run (~22:25 UTC) every X process on the
+  VM died at once, including the player track's two instances and my
+  isolated :98 display — cause unknown, not attributed to either build;
+  the shell verification was re-run on :99 afterwards. The player
+  track's screenshots (`v4-p*.png`) are theirs, not shell verification.
+
+## Status: v0.4.0 — player REBUILT (2026-12-02, local only — no push, no tag, no CI, no upload)
+
+Full player rebuild (see DESIGN_SYSTEM.md for the tokens this follows).
+**The parent still has to wire one line:** add
+`<link rel="stylesheet" href="player.css">` right after the
+`styles.css` link in `src/index.html` (line 7). The file exists and was
+verified, but the link was added only temporarily for the VM test and
+reverted, per the brief. Version bumped 0.3.1 → 0.4.0
+(`Cargo.toml`, `tauri.conf.json`).
+
+- **Center controls REMOVED:** no prev | −10 | play/pause | +10 | next
+  overlay at all. Controls live ONLY in the bottom bar. Single click on
+  the video toggles play/pause; double-click seeks on the left/right
+  third, fullscreen in the center; hold (>400 ms) fast-forwards 2×.
+  Verified: `screenshots/v4-p1-player.png` (BLEACH ep 1, 1:05/23:14,
+  chrome up, video clean — no center buttons anywhere).
+- **Settings = PREMIUM top-right Liquid Glass panel:** anchored below
+  the top bar, 330 px wide, max-height ~80%, scrollable, blur(24px) +
+  saturate(1.4) + translucent fill + hairline border (all player styles
+  now live in the NEW `src/player.css`, loaded after `styles.css` —
+  `styles.css` untouched). Rows: Quality / Server / Aspect ratio /
+  Download / Playback speed / Auto Skip / Auto Next / Subtitles /
+  diagnostics / keyboard shortcuts. **Rows are hidden when
+  unavailable** — never a "Not available" placeholder: on mimi there
+  are no audio tracks, so the Audio row does not appear at all
+  (verified in the screenshots). Gear / Esc / backdrop click closes it.
+  Verified: `screenshots/v4-p2-settings.png` (panel open, Quality
+  Auto/480p/720p/1080p with 1080p active, Server mimi/shiro/punch/poko,
+  Aspect 16:10 active, Download, Speed 1.0x active, Auto Skip OFF,
+  Auto Next ON, Subtitles English, "Stream started in 5.6s · server
+  mimi") and `v4-p2b-settings-scrolled.png` (scrolled to the shortcuts
+  row). Diagnostics this run: 5.6 s with prefetch.
+- **Subtitle 403 — ROOT CAUSE PROVEN + FIXED:** BLEACH ep 1 sub mimi
+  failed with "Subtitle failed: HTTP 403 Forbidden fetching
+  https://zq5wf.distantdaydreams.org/.../eng-4.vtt". Reproduced with
+  curl against the real URL from the live sources response: **User-Agent
+  only → 403; User-Agent + `Referer: https://megaplay.buzz/` +
+  `Origin: https://megaplay.buzz` → 200**, valid WEBVTT (23,587 bytes).
+  The old path (`fetch_text` in `api.rs`) sent ONLY a User-Agent; the
+  subtitle host checks Referer. **Fix (Rust, `hls.rs`):** new proxy
+  route `GET /sub?url=…` that fetches with the SAME per-playback
+  headers the HLS proxy already uses (from the sources response, falling
+  back to the defaults). The player now fetches subtitles through
+  `${proxyBase}/sub?url=<encoded>` instead of `invoke("fetch_text")`.
+  `fetch_text` is kept for other uses but its errors NEVER include the
+  URL any more (they were `HTTP {status} fetching {url}`). Player
+  behaviour on failure: silently tries the next track (same language
+  first, then any); only when every track fails does it toast one short
+  human message — "Subtitles unavailable for this episode" — never a
+  URL, never an HTTP code. Verified in-app: BLEACH ep 1 sub mimi,
+  English track loads, no failure toast.
+- **Subtitle cue lift (found during verification, fixed):** with the
+  403 fixed, cues rendered with the chrome hidden ("Raise your eyes
+  you can see / shooting stars up in the night sky", 0:06) but
+  VANISHED whenever the chrome was visible (1:05, 2:52, 2:58, 3:04 —
+  cues exist in the file at all those times). Cause: cues render at
+  the very bottom of the video element, exactly where the bottom bar
+  sits, so the glass bar covers them. Fix (`subtitles.js`):
+  `convertSubtitle` now pins every cue with a `line:` setting capped
+  at **80%** (the user's position slider, default 90, is capped so
+  cues always clear the bar; ASS/SRT get the same cap, VTT timing
+  lines are rewritten — pre-existing `line:` settings are left alone,
+  no `linePct` means untouched). Verified: `screenshots/v4-p3-subtitles.png`
+  — "Oh, Mother!" at 6:47, chrome fully visible, subtitle sitting
+  clearly ABOVE the bottom bar; also `mute-test.png` (7:16, "He has a
+  meeting. / He won't be home tonight.") with chrome visible.
+- **Icons — SVG only:** every player button is now ICO SVG (back
+  chevron-left, mini + PiP picture-in-picture, gear, play/pause,
+  mute/volume, download, fullscreen/fullscreen-exit, aspect keeps its
+  text label, CC keeps the standard "CC" label). No text glyphs, no
+  emoji. `icons.js`: the other builder rewrote the whole file for
+  v0.4.0 while this work was in progress (stroke 1.75, new set) — my
+  earlier append was wiped by their rewrite; the only icon my player
+  uses that their set lacked was `gauge` (Quality row), re-appended
+  as a one-line `ICO.gauge = …` after their alias lines, nothing else
+  touched. All 18 ICO keys the player uses verified present.
+- **Kept, re-verified live:** A aspect cycle (4:3 → 21:9 → 1:1 → 5:4 →
+  16:10, toasts shown; the 4:3 at first open was a persisted setting
+  from an earlier verification session, not a default), K pause (▶
+  icon at 6:02), arrows seek (+10 s), M mute (muted speaker icon at
+  7:16), Esc closes the settings panel, Skip Intro button + Auto Next
+  ON, resume across reloads (reopened at 2:33, then 5:20, progress bar
+  on the episode row), mini-player (same `<video>` re-parented to the
+  380 px corner player, playback continues while browsing at 7:20,
+  ✕ closes it and stops playback), prefetch fast start (5.6 s),
+  server fallback order (mimi first, shiro/punch/poko listed), error
+  overlay + Retry kept. F / B / N / P / C paths are unchanged code
+  from v0.3.1 (same keyboard switch, same `toggleSubDub` /
+  `playEpisodeDelta` / `cycleSubtitle`) and were verified then; C
+  exercises the same `selectSubtitle` path proven here.
+- **No console output, no raw URLs in any user-facing string.**
+  `player.js` rewritten (1015 → ~1070 lines, same public API:
+  `open, stop, prefetch, cycleAspect, toggleSubDub, openPopup,
+  closePopup, isPopupOpen, stopIfPlaying, isPlaying, ctx,
+  getDiagnostics, downloadEpisode, downloadCurrent, playOffline,
+  mount`). Other builders' files untouched (`styles.css`,
+  `index.html`, `app.js`, `details.js`, `auth.js`, `settings.js`,
+  `library.js`).
+
+### Verification — v0.4.0 (VM, Xvfb :99, 1360×860, 2026-12-02)
+
+| Check | Result |
+|---|---|
+| `cargo check` | clean |
+| `cargo clippy --all-targets` | 0 warnings |
+| `cargo fmt --check` | clean |
+| `cargo test` | **27 passed, 0 failed, 2 ignored** (was 26 + 1 new `sub_content_type` test) |
+| `node --check` player.js / subtitles.js / icons.js | OK |
+| BLEACH ep 1 sub mimi, playback | playing, 1:05 → 7:20+, frames advancing |
+| Subtitle 403 root cause (curl) | UA-only 403, UA+Referer/Origin 200 (23,587 B valid WEBVTT) |
+| Subtitles in-app, chrome visible | "Oh, Mother!" 6:47 above the bar; "He has a meeting…" 7:16 |
+| Settings panel top-right | 330 px glass, rows hidden when unavailable (no Audio row on mimi) |
+| No center controls | confirmed in every player screenshot |
+| M mute / K pause / A aspect / arrows / Esc / mini-player | all verified live (see above) |
+
+### Verification gotchas (v0.4.0 additions)
+
+- **Per-window screenshots are black on this VM now** (`import -window
+  $WID` returns pure black even though the app renders): use
+  `import -window root` instead. The root capture works fine.
+- **The debug binary loads its frontend from the dev server
+  (`localhost:1420`)**, not from `frontendDist` — a plain
+  `cargo build` binary shows "Could not connect to localhost".
+  Serve the frontend first:
+  `python3 -m http.server 1420 --directory src` (then run the
+  binary). The release build embeds the frontend, so this is VM-only.
+- **Chrome wake is slow under Xvfb:** after a mousemove, wait ~1 s
+  before shooting or the fade-in (0.25 s) + compositor lag leaves the
+  chrome invisible in the shot. A `mousemove` to the SAME coordinates
+  fires no event — always move from a different point first.
+- **Seek clicks need the right x-mapping:** the seek track starts
+  after the time label (~x102), not at the window edge; the
+  621–626 s cue was missed twice by aiming at the wrong x. Keyboard
+  arrows (±10 s) are the reliable way to land on a cue.
+- **VM-only, unchanged:** `s4.anilist.co` covers 403 (placeholder
+  tiles), native tooltips render as black boxes under themeless
+  Xvfb, system GTK dev libs do not survive a VM restart (reinstall
+  per the Linux build section — needed for `cargo test` to link).
+
+### Integration pass — v0.4.0 (parent, 2026-12-02 ~22:35 UTC, Xvfb :99)
+
+Both builder tracks merged and verified together; no conflicts.
+- **Wired `player.css`:** `<link rel="stylesheet" href="player.css">`
+  added after the styles.css link (`src/index.html` line 7) — the
+  player builder had added it only temporarily for its VM test and
+  reverted it. `ICO.gauge` (Quality row) survived the icons.js
+  rewrite — verified present at `src/icons.js:91`.
+- **Unslop detector** (`node custom-skills/unslop-anything/scripts/detect.js
+  src src-tauri/src --platform web --json`): 7 findings → **0 after
+  fixes**. Fixed for real: `aria-label` on the titlebar search input
+  and the Download All custom-path input (placeholder-only labels);
+  `.switch` transitions named (`background` / `transform`) in both
+  `player.css` and `styles.css` (the block is duplicated); dropped
+  the filler word "seamlessly" from the Import settings copy.
+  Silenced as false positives with inline ignore comments: the
+  adult `18+` badge (age rating, not a statistic) and
+  `glass-everywhere` (all 8 glass surfaces in styles.css are the
+  functional layer — titlebar, appbar, suggestion dropdown, sheets,
+  toasts, menus, confirm dialogs; no glass on content cards/rows).
+  Also removed the unused `.glass` utility class (dead code).
+  No text-glyph icons remain in the UI — grep for ★ ✓ ▶ ⏸ ✕ ⬇ ⛶ ☰
+  ‹ › ↻ ⌂ ▦ ◉ ⚙ ⏮ ⏭ ▣ ⧉ finds only code comments; the gold star in
+  card meta is the SVG `ICO.star` (zoom-verified).
+- **Placeholder tile made theme-aware:** the old
+  `poster-placeholder.svg` had a dark gradient baked in, so in light
+  theme every failed cover rendered as a dark block. Fix: the SVG is
+  now transparent (icon + wordmark only) and the thumb container's
+  own theme-aware background shows through. Two failed attempts on
+  the way: (1) a comment containing `var(--card2)` broke the SVG —
+  `--` is illegal inside XML comments, the file failed to parse and
+  the error handler hid the img (blank white tiles); (2) a
+  `currentColor` background rendered pure black because WebKitGTK
+  does not inherit the `<img>` element's `color` into SVG-as-image
+  documents. Lesson: **never put `--` inside an SVG comment; never
+  rely on currentColor in SVG-as-img on this VM.** Verified light:
+  placeholders are now light-grey tiles with the grey image icon
+  (`screenshots/v4-b09-home-light-fixed3.png`).
+- **Appearance dropdown switch — VERIFIED working:** the shell
+  builder's one inconclusive check is closed. The native select
+  popup opens (System / Dark / Light); a direct mouse click on a
+  popup item does not register under Xvfb (VM quirk — native popup),
+  but keyboard selection (Down + Enter) switches the theme
+  immediately and it persists. Light home verified in
+  `v4-b06-home-light.png` / `v4-b09-home-light-fixed3.png`; profile
+  restored to Dark afterwards.
+- **Integration screenshots (new `v4-b*` set):** `v4-b00-home-dark`
+  (YouTube grid + chips, dark), `v4-b01-details-dark` (BLEACH,
+  redesigned), `v4-b02-player` (BLEACH ep 1 playing, opaque,
+  no center controls), `v4-b03-player-chrome` (glass top/bottom
+  bars, 7:42/23:14, 16:10), `v4-b04-player-settings` (top-right
+  glass panel, Quality row WITH gauge icon, Server mimi active,
+  Aspect 16:10 active, NO Audio row on mimi, "Stream started in
+  5.6s · server mimi"), `v4-b05-settings` (You page, neutral Guest
+  SVG avatar — no user photo — in page AND titlebar),
+  `v4-b06`/`v4-b09` (light home, fixed placeholders). Auth
+  re-checked from the shell builder's shots (`v4-a00` light,
+  `v4-a09` dark): full-screen, no titlebar/search/sidebar, real
+  APK icon.
+- **Icon audit:** `src/assets/icon.png` (512×512, opaque white tile
+  + black hexagon + white "A") is the assembled APK adaptive icon
+  and is used in splash, sidebar, titlebar/player top bar, sheets,
+  About and auth — no text-"A" circle remains anywhere.
+- **Checks after integration:** `cargo check` clean, `cargo clippy
+  --all-targets` 0 warnings, `cargo fmt --check` clean, `cargo test`
+  27 passed / 2 ignored, `node --check` all 8 JS files clean,
+  0 `console.log` in src (3 pre-existing `console.warn` dev logs
+  remain in app.js/details.js — invisible on Windows, no console
+  window exists there).
+- **Fresh-eye review (separate reviewer, only the six `v4-b*`
+  screenshots + one-line description):** "Coherent but not premium"
+  — clean chrome, consistent dark/light, no gradients/emoji/generic
+  filler; the player settings panel called the most distinctive part.
+  Two findings were VM-only, not app bugs: most thumbnails are
+  placeholders because `s4.anilist.co` 403s the VM IP (covers load on
+  a real PC), and the sparse You page is just a scrollable page cut
+  off at the fold ("Backup & Restore: Never" is honest state). Three
+  findings were REAL and are fixed + re-verified:
+  (1) card meta orphaned "2026" onto a second line — `.yt-meta` is
+  now single-line with ellipsis (`v4-b10-home-dark-fixes.png`);
+  (2) the chips row clipped at the right edge with no scroll cue —
+  `.chip-row:not(.wrap)` now fades the right edge, YouTube-style;
+  (3) the diagnostics line read like a debug readout ("Stream
+  started in 5.6s · server mimi") — it now shows just the time
+  ("Stream started in 6.9s", `v4-b11-player-settings-fixed.png`;
+  the active server is already shown in the Server row above).
+  Unslop detector still 0 findings after these edits.
 
 ## Status: v0.3.1 round-2 (2026-12-02, local only — version still 0.3.0 in code)
 

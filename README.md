@@ -12,46 +12,72 @@ same position; time-to-first-frame 5.2 s with the details-page prefetch,
 8.4 s without it. The downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 (v0.2.0) — see `screenshots/` and `BUILD.md`.
 
-**Round-2 (2026-12-02, pushed as version 0.3.1):** the
-player is now a real full-window opaque surface (no app dimmed behind
-it), the settings sheet and the Download All sheet are centered popups,
-and the title bar + sidebar are redesigned Spotify/YouTube-Music style
-(hamburger, Back/Forward/refresh, centered search, avatar; sidebar with
-MY LISTS rows + Settings at the bottom, collapsible to icons). F toggles
-true fullscreen, Esc exits fullscreen and Esc again closes the player;
-Space/M/A/B all work in fullscreen. Verified on the VM — see
-`BUILD.md` ("Status: v0.3.1 round-2") and `screenshots/v3-1-*.png`.
+**Round-5 (2026-12-02, v0.4.1, pushed + tagged):** compact Android-style
+settings panel (one row per option: Quality / Audio track / Subtitles /
+Server / Aspect ratio / Download / Playback speed / Auto Skip / Auto
+Next) with each picker opening a small inline box right at its row;
+Audio track always present and working (Japanese = sub, English = dub,
+switch reloads at the same position); server box with all 5 providers +
+their Android descriptions; left-click on the video enters fullscreen
+(never pauses — Space/K still pause; in fullscreen a click only toggles
+the chrome). Verified on the VM — see `BUILD.md` ("Status: v0.4.1") and
+`screenshots/v4-1-*.png`.
 
-## Features (v0.3.1)
+**Round-3/4 redesign (2026-12-02, v0.4.0, local only):** full premium +
+unslop redesign — one consistent SVG icon set (24×24, 1.75 stroke, no
+text-glyph symbols anywhere), Liquid Glass only on the functional layer
+(titlebar, sheets, toasts, popovers), a genuinely premium light theme
+(hairline borders + soft shadows, no flat grey washes), the whole home
+page YouTube-like (chips row + grids of cards with channel-style avatar
++ title + meta: studio, score, views, time), redesigned details page,
+real APK icon everywhere (no text "A" marks), neutral SVG guest avatar
+(the user's photo is no longer bundled), full-screen auth (no titlebar
+or sidebar), no text selection or copy affordances anywhere, and a
+working frameless window drag (titlebar pointerdown → Tauri
+startDragging). The player was rebuilt in the same round (bottom-bar
+controls only, top-right glass settings, unavailable options hidden).
+Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
+`screenshots/v4-a*.png` (app shell) / `screenshots/v4-p*.png` (player).
+
+## Features (v0.4.1)
 
 - **Dedicated app shell, not a web page:** frameless window with a custom
-  48px in-app titlebar (hamburger that collapses the sidebar, Back,
+  48px glass in-app titlebar (hamburger that collapses the sidebar, Back,
   Forward, refresh, CENTERED search bar, profile avatar, circular
-  min / max / close), left sidebar (Home / Schedule / My List /
-  Downloads / You, MY LISTS rows with live counts, Settings at the
-  bottom), AniStation logo, black `#000` background, `#1C1C1E` cards,
-  white pills, green AIRING, red progress. Splash screen (black +
-  white "A") while booting, the APK's dancing mascot on loading states.
-  Offline chip when showing saved data. No console window on Windows;
-  no emoji anywhere (SVG / text glyphs only).
-- **Home feed (real app order):** hero recent[0] → Watch History →
-  Trending → hero recent[1] → Popular → remaining recent heroes.
-  Genre chips filter the Trending/Popular grids via the search API.
+  min / max / close; dragging the titlebar moves the window), left
+  sidebar (Home / Schedule / My List / Downloads / You, MY LISTS rows
+  with live counts, Settings at the bottom), real APK icon everywhere,
+  black `#000` background, `#1C1C1E` cards, white pills, green AIRING,
+  red progress. Splash screen (black + real APK icon) while booting,
+  the APK's dancing mascot on loading states. Offline chip when showing
+  saved data. No console window on Windows; no emoji and no text-glyph
+  symbols anywhere (one SVG icon set only); no text selection or copy
+  affordances anywhere.
+- **Home feed (whole page YouTube-like):** chips row (All + genres, active
+  chip inverted) → Continue Watching (progress bar + "Episode N · Xm
+  left") → Trending → Popular → Recent, all as grids of YouTube cards
+  (16:9 thumb with duration badge + Airing pill, 36px circular cover
+  avatar, 2-line title, meta: studio · score · views · time). A genre
+  chip replaces the grids with a filtered grid. No hero carousel.
 - **Schedule:** day chips for the week + timeline (time, poster, episode,
   AIRING/AIRED/UPCOMING). Data from AniList AiringSchedule; when AniList is
   unreachable it falls back to `nextAiringEpisode` from the details API
   and caches the week locally, so the page works offline.
-- **Details:** popup player (opens over the app, not inline), title/meta,
+- **Details:** popup player (opens over the app, not inline), cover
+  150×212, title 24/800, meta, description expand, Watch (primary pill),
   Add to list (opens a status chooser: Watching / Plan to watch /
-  Completed / On hold / Dropped / Rewatching), like/dislike, Audio/Server
-  pills, description expand, Episodes (rows with progress + kebab menu:
-  Download / Mark watched / Copy link), Watch order, More like this,
-  Characters, Relations. Download opens the Download All sheet (Server /
-  Audio / Subtitle / Quality 1080p-720p-360p / Location / episode range,
-  vertically centered) with an animated confirmation after starting — free on desktop, no ads.
+  Completed / On hold / Dropped / Rewatching), Download, like/dislike
+  (SVG thumbs + counts), Audio/Server pills, Episodes (rows with
+  progress + kebab menu: Download / Mark watched), Watch order, More
+  like this, Characters, Relations. Download opens the Download All
+  sheet (Server / Audio / Subtitle / Quality 1080p-720p-360p / Location /
+  episode range, vertically centered) with an animated confirmation
+  after starting — free on desktop, no ads. Premium in both dark and
+  light themes.
 - **Player (AniFam layout, AniStation style, full-window):** the player
   fills the whole window, opaque black — no app visible behind it. Top
-  bar (back, APK logo, title + episode, mini-player, CC, settings), centre prev / −10 / play / +10 / next, red
+  bar (back, APK logo, title + episode, mini-player, CC, settings),
+  controls only in the bottom bar (no center overlay), red
   seek bar with buffer + skip markers, time, volume, PiP, aspect-ratio
   button, fullscreen. Click toggles controls, controls auto-hide after
   ~3 s, double-click fullscreen (left/right half seeks ±10 s), keyboard
@@ -59,13 +85,16 @@ Space/M/A/B all work in fullscreen. Verified on the VM — see
   sub/dub, **A** cycle aspect ratio 16:10 → 16:9 → 4:3 → 21:9 → 1:1 →
   5:4, **F** true fullscreen, **C** subtitles, **N/P** next/prev episode,
   Esc back), hold to fast-forward 2×, mouse wheel volume. Settings
-  CENTERED popup: Quality, Audio, Server, Download, Playback speed,
-  Auto Skip, Auto Next, Subtitles, plus a "Stream started in Xs · server
-  Y" diagnostics row and the shortcuts list. Mini-player keeps playing
-  in a corner while browsing. Prefs persist globally and per anime
-  (server, audio, subtitle, volume, speed, aspect). Error card + Retry
-  on dead streams. Details-page prefetch (servers+sources, 200 s cache)
-  + HLS fragment prefetch keep the start fast.
+  top-right glass panel (Quality, Audio, Server, Download, Playback
+  speed, Auto Skip, Auto Next, Subtitles — options that are unavailable
+  are hidden, not shown as "Not available"), plus a "Stream started in
+  Xs · server Y" diagnostics row and the shortcuts list. Mini-player
+  keeps playing in a corner while browsing. Prefs persist globally and
+  per anime (server, audio, subtitle, volume, speed, aspect). Error
+  card + Retry on dead streams. Details-page prefetch (servers+sources,
+  200 s cache) + HLS fragment prefetch keep the start fast. Subtitle
+  failures never show a raw URL — silent fallback or a short clean
+  message.
 - **My List:** status filter chips (Watching / Plan to watch / Completed /
   On hold / Dropped / Rewatching), per-item status change. The same six
   statuses appear as playlist-like rows in the sidebar (MY LISTS) with
@@ -81,22 +110,25 @@ Space/M/A/B all work in fullscreen. Verified on the VM — see
 - **Search:** live suggestions, recent searches, advanced filters
   (genres, format, status, season, year, sort).
 - **You / Profile:** local account (name/handle/avatar/bio, Edit Profile,
-  Log out clears it). Auth screen on first launch: Sign in with Google
-  (system browser + PKCE — see honest limits), Create account (real local
-  account), Continue as guest. Import/Export list (AniList
+  Log out clears it). Guest accounts show a neutral designed SVG avatar
+  — never a photo. Auth screen on first launch is full-screen (no
+  titlebar, no sidebar, no search): Sign in with Google (system browser
+  + PKCE — see honest limits), Create account (real local account),
+  Continue as guest. Import/Export list (AniList
   username import with status filter + clean import; JSON export),
   Backup & Restore (real `.anistationbackup` files, auto-backup settings,
   restore from local file; cloud restore honestly disabled),
   Connected apps (AniList/MAL — Connect opens the username-import flow,
-  sync is local-only, nothing faked as connected), About (version 0.3.1,
+  sync is local-only, nothing faked as connected), About (version 0.4.1,
   privacy/terms, Support → Donate page, Bug report page), Experimental
-  settings, Appearance (System / Dark / Light — real light theme),
-  Check for Updates (update sheet), Player settings, Notification
-  settings (new episode / announcements / app updates / test), Subtitle
-  settings (font, weight, size, position, outline, background, colours —
-  actually styles the player's subtitles, live preview), Download
-  settings (real location + real disk numbers), Content settings
-  (Adult/Ecchi toggle), Haptics toggle (phone-only), Clear data.
+  settings, Appearance (System / Dark / Light — real premium light
+  theme), Check for Updates (update sheet), Player settings,
+  Notification settings (new episode / announcements / app updates /
+  test), Subtitle settings (font, weight, size, position, outline,
+  background, colours — actually styles the player's subtitles, live
+  preview), Download settings (real location + real disk numbers),
+  Content settings (Adult/Ecchi toggle), Haptics toggle (phone-only),
+  Clear data.
 
 ## Auth (v0.3.0)
 

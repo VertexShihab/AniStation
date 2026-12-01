@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.3.1 — core: shell, settings, home, search, schedule.
+/* AniStation Desktop v0.4.0 — core: shell, settings, home, search, schedule.
  * All API traffic goes through Rust commands (api_*) so the AniStation
  * headers are attached there. Playback goes through the Rust loopback
  * HLS proxy (see player.js). MyList / history / progress / settings live
@@ -65,9 +65,6 @@ function titleOf(item) {
 function coverOf(item) {
   return (item.coverImage && (item.coverImage.large || item.coverImage.extraLarge)) || "";
 }
-function bannerOf(item) {
-  return item.thumbnailImage || coverOf(item);
-}
 function fmtBytes(n) {
   if (n == null || !isFinite(n)) return "—";
   if (n < 1024) return `${n} B`;
@@ -128,7 +125,7 @@ const DEFAULT_SETTINGS = {
   download: { wifiOnly: false },
   haptics: false, adult: false,
   experimental: { debug: false, preferMimi: false, disableCoverFallback: false },
-  profile: { name: "Md Asaduzzaman Shihab", handle: "@VertexShihab", avatar: "assets/profile.jpg", bio: "" },
+  profile: { name: "Guest", handle: "", avatar: "", bio: "" },
   // Local account: { type: "local"|"guest"|"google", createdAt, google?: {email,name,picture,accessToken} }
   // No server account exists in v0.2 — the local account IS the account.
   account: null,
@@ -271,11 +268,16 @@ els.menuBtn.onclick = () => {
   store.set("as_sidebar_collapsed", !store.get("as_sidebar_collapsed", false));
   applySidebarCollapsed();
 };
-/* Titlebar avatar (v0.3.1): the user's own profile photo, kept in sync
- * whenever the profile changes (renderYou calls it too). */
+/* Titlebar avatar (v0.4.0): a guest / no-account profile shows the
+ * neutral designed SVG avatar — NEVER a photo. A real local account
+ * shows ONLY the photo the user chose (or their Google picture). */
+window.avatarHtml = function (src) {
+  if (src) return `<img class="avatar-img" src="${esc(src)}" alt="">`;
+  return `<span class="avatar-guest">${ICO.guestAvatar}</span>`;
+};
 window.syncTbAvatar = function () {
-  const img = els.tbAvatar;
-  if (img) img.src = settings.profile?.avatar || "assets/profile.jpg";
+  const wrap = els.tbAvatar;
+  if (wrap) wrap.innerHTML = avatarHtml(settings.profile?.avatar || "");
 };
 /* Sidebar "My Lists" (v0.3.1, YouTube Music PLAYLISTS section): one row
  * per My List status with a live count from localStorage; clicking opens
@@ -294,7 +296,7 @@ window.renderSidePlaylists = function () {
   LIST_STATUSES_SIDEBAR.forEach((st) => {
     const b = document.createElement("button");
     b.className = "side-pl-row";
-    b.innerHTML = `<span class="pl-ico">▤</span><span class="pl-lbl">${esc(st)}</span><span class="pl-count">${counts[st] || 0}</span>`;
+    b.innerHTML = `<span class="pl-ico">${ICO.list}</span><span class="pl-lbl">${esc(st)}</span><span class="pl-count">${counts[st] || 0}</span>`;
     b.title = `${st} — ${counts[st] || 0} title${(counts[st] || 0) === 1 ? "" : "s"}`;
     b.onclick = () => {
       if (window.renderMyListFiltered) renderMyListFiltered(st);
@@ -325,6 +327,17 @@ els.winMax.onclick = async () => {
 };
 els.winClose.onclick = async () => { try { await currentWindow()?.close(); } catch { window.close(); } };
 
+/* Frameless window drag (v0.4.0): a pointerdown on the titlebar drags
+ * the window through Tauri's startDragging(). Interactive children
+ * (buttons, the search input, the avatar, the window controls) are
+ * excluded, so they keep working. data-tauri-drag-region marks the
+ * bar itself; children carry data-tauri-drag-region="false". */
+els.titlebar.addEventListener("pointerdown", async (e) => {
+  if (e.button !== 0) return;
+  if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
+  try { await currentWindow()?.startDragging(); } catch { /* no window api */ }
+});
+
 /* ---------------- cards ---------------- */
 function cardEl(item, extra) {
   const d = document.createElement("div");
@@ -332,7 +345,7 @@ function cardEl(item, extra) {
   const airing = item.status === "RELEASING" ? `<span class="pill-airing">Airing</span>` : "";
   const fmt = item.format ? `<span class="pill-format">${esc(item.format === "TV_SHORT" ? "TV Short" : item.format)}</span>` : "";
   const yr = item.seasonYear ? `<span class="pill-year">${esc(item.seasonYear)}</span>` : "";
-  const score = item.averageScore ? `<span class="score">★ ${item.averageScore / 10}</span>` : "";
+  const score = item.averageScore ? `<span class="score">${ICO.starFill} ${item.averageScore / 10}</span>` : "";
   const ep = item.episodeNumber ? `<span class="ep-badge"> · Ep ${item.episodeNumber}</span>` : "";
   const sub = [item.status, score, ep].filter(Boolean).join(" ");
   const fb = item.thumbnailImage || item.coverImage?.extraLarge || "";
@@ -344,48 +357,57 @@ function fillCards(el, items) {
   el.innerHTML = "";
   (items || []).forEach((it) => { if (!settings.adult && it.adult) return; el.appendChild(cardEl(it)); });
 }
-function heroEl(item) {
-  const d = document.createElement("div");
-  d.className = "hero";
-  const shortTitle = (item.title?.english || item.title?.romaji || titleOf(item));
-  d.innerHTML = `<img class="hero-bg" src="${esc(imgUrl(bannerOf(item)))}" data-raw="${esc(bannerOf(item))}" data-fallback="${esc(coverOf(item))}" alt="" loading="lazy">
-    <div class="hero-fade"></div>
-    <span class="hero-ep">EP ${item.episodeNumber || "?"}</span>
-    <div class="hero-info"><img class="hero-thumb" src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" alt="">
-    <div><div class="hero-title">${esc(titleOf(item))}</div>
-    <div class="hero-sub">${esc(shortTitle)} <span class="check">✓</span> • ${esc(relTime(item.airedAt))}</div></div></div>`;
-  d.onclick = () => openDetails(item.anilistId);
-  return d;
-}
-/* Section header, v0.3.0 redesign: icon chip in a tinted tile, bold title,
- * item count, and a "See all" affordance instead of a bare chevron. */
-function sectionHead(icon, iconClass, label, onChevron, count) {
+/* Section header, v0.4.0: plain bold title + count pill + a "See all"
+ * affordance with an SVG chevron. No tinted icon tile, no emoji, no
+ * tracked-caps label — the title speaks for itself. */
+function sectionHead(label, onSeeAll, count) {
   const h = document.createElement("div");
   h.className = "sec-head";
-  h.innerHTML = `<span class="sec-left"><span class="sec-ico ${iconClass || ""}">${icon}</span><span class="sec-title">${esc(label)}</span>${count ? `<span class="sec-count">${count}</span>` : ""}</span>`;
-  if (onChevron) {
+  h.innerHTML = `<span class="sec-left"><span class="sec-title">${esc(label)}</span>${count ? `<span class="sec-count">${count}</span>` : ""}</span>`;
+  if (onSeeAll) {
     const c = document.createElement("button");
-    c.className = "sec-more"; c.textContent = "See all ›";
-    c.onclick = onChevron;
+    c.className = "sec-more";
+    c.innerHTML = `See all ${ICO.chevronRight}`;
+    c.setAttribute("aria-label", `See all ${label}`);
+    c.onclick = onSeeAll;
     h.appendChild(c);
   }
   return h;
 }
 
-/* YouTube-style card: 16:9 thumbnail, title (2 lines), meta row
- * (score • format • year • status). Used for the catalog grids. */
+/* YouTube-style card (v0.4.0): 16:9 thumbnail with duration badge +
+ * Airing pill, then a row with the show's 36px circular cover avatar,
+ * a 2-line title, and a meta line:
+ *   Studio-or-AniStation · score · popularity views · relTime */
+function studioOf(item) {
+  const st = item.studios;
+  if (Array.isArray(st) && st.length) {
+    const first = st[0];
+    const name = typeof first === "string" ? first : first?.name;
+    if (name) return name;
+  }
+  return "AniStation";
+}
+function fmtViews(n) {
+  if (!n || !isFinite(n)) return "";
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M views`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K views`;
+  return `${n} views`;
+}
 function ytCardEl(item) {
   const d = document.createElement("div");
   d.className = "yt-card";
-  const score = item.averageScore ? `★ ${item.averageScore / 10}` : "";
-  const meta = [score, item.format === "TV_SHORT" ? "TV Short" : item.format,
-    item.seasonYear, item.status === "RELEASING" ? "Airing" : item.status === "FINISHED" ? "Finished" : ""]
-    .filter(Boolean).join("  •  ");
+  const score = item.averageScore ? `<span class="yt-score">${ICO.starFill} ${item.averageScore / 10}</span>` : "";
+  const views = fmtViews(item.popularity);
+  const when = item.airedAt ? relTime(item.airedAt) : (item.seasonYear ? String(item.seasonYear) : "");
+  const meta = [esc(studioOf(item)), score, views, when].filter(Boolean).join(" · ");
   const dur = item.duration ? fmtTime(item.duration * 60) : "";
   const fb = item.thumbnailImage || item.coverImage?.extraLarge || "";
-  d.innerHTML = `<div class="yt-thumb"><img src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" data-fallback="${esc(fb)}" alt="" loading="lazy">${dur ? `<span class="yt-dur">${dur}</span>` : ""}${item.status === "RELEASING" ? `<span class="yt-air">Airing</span>` : ""}</div>
-    <div class="yt-title">${esc(titleOf(item))}</div>
-    <div class="yt-meta">${esc(meta)}</div>`;
+  const cover = coverOf(item);
+  d.innerHTML = `<div class="yt-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" data-fallback="${esc(fb)}" alt="" loading="lazy" draggable="false">${dur ? `<span class="yt-dur">${dur}</span>` : ""}${item.status === "RELEASING" ? `<span class="yt-air">Airing</span>` : ""}</div>
+    <div class="yt-row"><img class="yt-avatar" src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" data-fallback="${esc(fb)}" alt="" loading="lazy" draggable="false">
+    <div class="yt-info"><div class="yt-title">${esc(titleOf(item))}</div>
+    <div class="yt-meta">${meta}</div></div></div>`;
   d.onclick = () => openDetails(item.anilistId);
   return d;
 }
@@ -434,7 +456,6 @@ async function loadHome(force) {
   showView("view-home");
   els.appbarTitle.textContent = "";
   renderGenreChips();
-  renderContinueSection();
   if (homeData && !force) { renderHomeFeed(); return; }
   showLoading(els.homeLoading, "Loading home…");
   els.homeError.classList.add("hidden");
@@ -453,27 +474,34 @@ async function loadHome(force) {
       renderHomeFeed();
       toast("Offline — showing saved home");
     } else {
-      els.homeError.textContent = "Could not load home: " + e;
+      els.homeError.textContent = "Could not load home. Check your connection and try again.";
       els.homeError.classList.remove("hidden");
     }
   }
 }
-function renderContinueSection() {
-  // rendered inside the feed (spec order: hero, history, trending…)
-}
-function historyCard(it) {
+/* Continue Watching card — the same YouTube card, with a red progress
+ * bar under the thumbnail and "Episode N · Xm left" in the meta line. */
+function continueCard(it) {
   const d = document.createElement("div");
-  d.className = "card hist-card";
+  d.className = "yt-card";
   const prog = store.get(progKey(it.anilistId, it.episode), 0);
   const dur = it.duration ? it.duration * 60 : 0;
   const pct = dur > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
-  const left = dur > 0 && prog > 0 ? `Episode ${it.episode} • ${Math.max(0, Math.round((dur - prog) / 60))}m left` : `Episode ${it.episode}`;
-  d.innerHTML = `<img src="${esc(imgUrl(it.cover || ""))}" data-raw="${esc(it.cover || "")}" alt="" loading="lazy">
-    <span class="dur-badge">${fmtTime(dur)}</span><span class="prog"><i style="width:${pct}%"></i></span>
-    <div class="t">${esc(it.title)}</div><div class="s">${esc(left)}</div>`;
+  const left = dur > 0 && prog > 0
+    ? `Episode ${it.episode} · ${Math.max(0, Math.round((dur - prog) / 60))}m left`
+    : `Episode ${it.episode}`;
+  const cover = it.cover || "";
+  d.innerHTML = `<div class="yt-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false">${dur ? `<span class="yt-dur">${fmtTime(dur)}</span>` : ""}<span class="yt-prog"><i style="width:${pct}%"></i></span></div>
+    <div class="yt-row"><img class="yt-avatar" src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false">
+    <div class="yt-info"><div class="yt-title">${esc(it.title)}</div>
+    <div class="yt-meta">${esc(left)}${it.at ? ` · ${esc(relTime(it.at))}` : ""}</div></div></div>`;
   d.onclick = () => openDetails(it.anilistId);
   return d;
 }
+/* Home, v0.4.0 — the WHOLE page is YouTube-like: chips row on top,
+ * then grids of YouTube cards in order: Continue Watching, Trending,
+ * Popular, Recent. No hero carousel. A genre chip replaces the grids
+ * with a filtered grid. */
 async function renderHomeFeed() {
   const feed = els.homeFeed;
   feed.innerHTML = "";
@@ -481,20 +509,9 @@ async function renderHomeFeed() {
   const recent = (homeData.recent || []).filter((i) => settings.adult || !i.adult);
   const trending = (homeData.trending || []).filter((i) => settings.adult || !i.adult);
   const popular = (homeData.popular || []).filter((i) => settings.adult || !i.adult);
-  // 1. Hero = recent[0]
-  if (recent[0]) feed.appendChild(heroEl(recent[0]));
-  // 2. Watch History
-  const h = historyList();
-  if (h.length) {
-    feed.appendChild(sectionHead("◉", "", "Watch History", () => renderHistory(), h.length));
-    const row = document.createElement("div");
-    row.className = "cards";
-    h.slice(0, 10).forEach((it) => row.appendChild(historyCard(it)));
-    feed.appendChild(row);
-  }
-  // Genre filter: only the grids filter (heroes stay put)
+  // Genre filter replaces the grids with one filtered grid.
   if (homeGenreFilter !== "All") {
-    feed.appendChild(sectionHead(ICO.flame, "flame", homeGenreFilter, null, null));
+    feed.appendChild(sectionHead(homeGenreFilter, null, null));
     const row = document.createElement("div");
     row.className = "yt-grid";
     row.innerHTML = `<div class="loading">Filtering…</div>`;
@@ -507,23 +524,32 @@ async function renderHomeFeed() {
     } catch {
       row.innerHTML = `<span class="muted">Could not filter by genre.</span>`;
     }
-    if (recent[1]) feed.appendChild(heroEl(recent[1]));
     return;
   }
-  // 3. Trending — YouTube-style grid (v0.3.0)
+  // 1. Continue Watching
+  const h = historyList();
+  if (h.length) {
+    feed.appendChild(sectionHead("Continue Watching", () => renderHistory(), h.length));
+    const row = document.createElement("div");
+    row.className = "yt-grid";
+    h.slice(0, 10).forEach((it) => row.appendChild(continueCard(it)));
+    feed.appendChild(row);
+  }
+  // 2. Trending
   if (trending.length) {
-    feed.appendChild(sectionHead(ICO.flame, "flame", "Trending", () => { els.fltSort.value = "TRENDING_DESC"; doSearch("", 1); }, trending.length));
+    feed.appendChild(sectionHead("Trending", () => { els.fltSort.value = "TRENDING_DESC"; doSearch("", 1); }, trending.length));
     feed.appendChild(ytGrid(trending));
   }
-  // 4. Hero = recent[1]
-  if (recent[1]) feed.appendChild(heroEl(recent[1]));
-  // 5. Popular — YouTube-style grid (v0.3.0)
+  // 3. Popular
   if (popular.length) {
-    feed.appendChild(sectionHead(ICO.heart, "heart", "Popular", () => { els.fltSort.value = "POPULARITY_DESC"; doSearch("", 1); }, popular.length));
+    feed.appendChild(sectionHead("Popular", () => { els.fltSort.value = "POPULARITY_DESC"; doSearch("", 1); }, popular.length));
     feed.appendChild(ytGrid(popular));
   }
-  // 6. Remaining recent[] as hero cards
-  recent.slice(2).forEach((it) => feed.appendChild(heroEl(it)));
+  // 4. Recent — a grid, not heroes
+  if (recent.length) {
+    feed.appendChild(sectionHead("Recent", null, recent.length));
+    feed.appendChild(ytGrid(recent));
+  }
 }
 
 /* ---------------- search ---------------- */
@@ -636,7 +662,7 @@ async function doSearch(query, page) {
     els.nextPage.disabled = !res.hasNextPage;
   } catch (e) {
     hideLoading(els.searchLoading);
-    els.searchError.textContent = "Search failed: " + e;
+    els.searchError.textContent = "Search failed. Check your connection and try again.";
     els.searchError.classList.remove("hidden");
   }
 }

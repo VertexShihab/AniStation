@@ -11,6 +11,20 @@
     const cs = (m[4] + "00").slice(0, 3);
     return `${String(h).padStart(2, "0")}:${m[2].padStart(2, "0")}:${m[3].padStart(2, "0")}.${cs}`;
   }
+  /* The player bottom bar covers the lowest ~11-16% of the video, so a
+   * cue placed at the very bottom hides behind it whenever the chrome
+   * is visible (proven on the VM: BLEACH cues rendered with the chrome
+   * hidden, vanished under the bar when it was shown). Cap the cue
+   * line at 80% so cues always clear the bar; the settings slider's
+   * 80-100 range maps to the same lowest position. */
+  function cappedLine(linePct) {
+    if (!linePct) return null;
+    return Math.min(linePct, 80);
+  }
+  function lineSuffix(linePct) {
+    const line = cappedLine(linePct);
+    return line != null ? ` line:${line}%` : "";
+  }
   function assToVtt(text, linePct) {
     const cues = [];
     for (const line of text.split(/\r?\n/)) {
@@ -25,7 +39,7 @@
         .replace(/\{[^}]*\}/g, "")
         .replace(/\\N/g, "\n").replace(/\\n/g, "\n").replace(/\\h/g, " ")
         .trim();
-      if (txt) cues.push(`${start} --> ${end}${linePct ? ` line:${linePct}%` : ""}\n${txt}`);
+      if (txt) cues.push(`${start} --> ${end}${lineSuffix(linePct)}\n${txt}`);
     }
     return "WEBVTT\n\n" + cues.join("\n\n");
   }
@@ -37,15 +51,24 @@
       if (lines.length < 3) continue;
       const m = lines[1].match(/^([\d:,]+)\s*-->\s*([\d:,]+)/);
       if (!m) continue;
-      cues.push(`${srtTimeToVtt(m[1])} --> ${srtTimeToVtt(m[2])}${linePct ? ` line:${linePct}%` : ""}\n${lines.slice(2).join("\n")}`);
+      cues.push(`${srtTimeToVtt(m[1])} --> ${srtTimeToVtt(m[2])}${lineSuffix(linePct)}\n${lines.slice(2).join("\n")}`);
     }
     return "WEBVTT\n\n" + cues.join("\n\n");
+  }
+  /* Lift VTT cue lines above the player bottom bar (same rule as
+   * ASS/SRT). Timing lines that already carry a line: setting are
+   * left alone. */
+  function vttLiftCues(text, linePct) {
+    const line = cappedLine(linePct);
+    if (line == null) return text;
+    return text.replace(/^[\d:.]+\s*-->\s*[\d:.]+.*$/gm, (timing) =>
+      /line:/.test(timing) ? timing : `${timing} line:${line}%`);
   }
   function convertSubtitle(text, url, linePct) {
     if (/\.ass$/i.test(url)) return assToVtt(text, linePct);
     if (/\.srt$/i.test(url)) return srtToVtt(text, linePct);
-    // .vtt or unknown: pass through (mimi's .vtt tracks load as-is)
-    return text;
+    // .vtt or unknown: pass through, but pin cues above the bottom bar
+    return vttLiftCues(text, linePct);
   }
 
   /* Apply the subtitle style settings to the video's ::cue rendering.

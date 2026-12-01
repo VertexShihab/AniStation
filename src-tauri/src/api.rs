@@ -344,7 +344,11 @@ pub async fn api_search_adv(
 
 /// Fetch an arbitrary text URL (subtitle .ass/.srt files) with a browser
 /// UA. Used by the frontend's subtitle converter; keeps subtitle fetches
-/// out of the webview (no CORS issues).
+/// out of the webview (no CORS issues). Errors are deliberately generic:
+/// the URL must never appear in an error string shown to the user.
+/// (The player now prefers the `/sub` proxy route, which also sends the
+/// per-playback Referer/Origin headers; this command is kept for other
+/// plain-text fetches.)
 #[tauri::command]
 pub async fn fetch_text(state: State<'_, AppState>, url: String) -> Result<String, String> {
     let resp = state
@@ -357,11 +361,11 @@ pub async fn fetch_text(state: State<'_, AppState>, url: String) -> Result<Strin
         )
         .send()
         .await
-        .map_err(|e| format!("fetch {url} failed: {e}"))?;
+        .map_err(|_| "fetch failed".to_string())?;
     if !resp.status().is_success() {
-        return Err(format!("HTTP {} fetching {url}", resp.status()));
+        return Err("fetch failed".to_string());
     }
-    resp.text().await.map_err(|e| e.to_string())
+    resp.text().await.map_err(|_| "fetch failed".to_string())
 }
 
 /// Loopback proxy base URL, e.g. `http://127.0.0.1:51234`.

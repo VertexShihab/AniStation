@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.3.1 — details page.
+/* AniStation Desktop v0.4.0 — details page.
  * v0.3.0: the player is a POPUP overlay (player.js), not inline here —
  * Watch / episode rows open the popup. Tabs: Episodes / Watch order /
  * More like this. Characters + Relations rows below the tabs (the
@@ -48,7 +48,7 @@
       })
       .catch((e) => {
         hideLoading(elsD.detailsLoading);
-        elsD.detailsError.textContent = "Could not load details: " + e;
+        elsD.detailsError.textContent = "Could not load details. Check your connection and try again.";
         elsD.detailsError.classList.remove("hidden");
       });
   };
@@ -65,31 +65,31 @@
     elsD.dCover.dataset.fallback = d.thumbnailImage || "";
     elsD.dTitle.textContent = titleOf(d);
     const meta = [];
-    if (d.format) meta.push(d.format);
-    if (d.status) meta.push(d.status);
-    if (d.seasonYear) meta.push(`${d.season || ""} ${d.seasonYear}`.trim());
-    if (d.averageScore) meta.push(`★ ${d.averageScore / 10}`);
-    if (d.totalEpisodes) meta.push(`${d.totalEpisodes} episodes`);
-    if (d.duration) meta.push(`${d.duration} min/ep`);
-    if (d.studios?.length) meta.push(d.studios.map((s) => s.name).join(", "));
-    elsD.dMeta.textContent = meta.join("  ·  ");
+    if (d.format) meta.push(esc(d.format));
+    if (d.status) meta.push(esc(d.status));
+    if (d.seasonYear) meta.push(esc(`${d.season || ""} ${d.seasonYear}`.trim()));
+    if (d.averageScore) meta.push(`<span class="meta-score">${ICO.starFill} ${d.averageScore / 10}</span>`);
+    if (d.totalEpisodes) meta.push(esc(`${d.totalEpisodes} episodes`));
+    if (d.duration) meta.push(esc(`${d.duration} min/ep`));
+    if (d.studios?.length) meta.push(esc(d.studios.map((s) => s.name).join(", ")));
+    elsD.dMeta.innerHTML = meta.join("  ·  ");
     const sub = [];
-    if (d.popularity) sub.push(`${(d.popularity / 1000).toFixed(1)}K popularity`);
-    if (d.trending) sub.push(`#${d.trending} trending`);
-    if (d.source) sub.push(`Source: ${d.source}`);
+    if (d.popularity) sub.push(esc(`${(d.popularity / 1000).toFixed(1)}K popularity`));
+    if (d.trending) sub.push(esc(`#${d.trending} trending`));
+    if (d.source) sub.push(esc(`Source: ${d.source}`));
     elsD.dSubMeta.textContent = sub.join("  ·  ");
     elsD.dDesc.innerHTML = d.description || "";
     elsD.dDesc.classList.add("clamped");
     elsD.dDescMore.classList.toggle("hidden", !d.description || d.description.length < 200);
-    elsD.dDescMore.textContent = "…more";
+    elsD.dDescMore.textContent = "Show more";
     elsD.dGenres.innerHTML = (d.genres || []).map((g) => `<span class="genre">${esc(g)}</span>`).join("");
     const na = d.nextAiringEpisode;
     elsD.dNextAiring.textContent = na
       ? `Next episode ${na.episodeNumber} airs ${new Date(na.airingAt * 1000).toLocaleString()}`
       : "";
     elsD.dLinks.innerHTML =
-      (d.anilistId ? `<a data-url="https://anilist.co/anime/${d.anilistId}">AniList ↗</a>` : "") +
-      (d.malId ? `<a data-url="https://myanimelist.net/anime/${d.malId}">MyAnimeList ↗</a>` : "");
+      (d.anilistId ? `<a data-url="https://anilist.co/anime/${d.anilistId}">AniList ${ICO.external}</a>` : "") +
+      (d.malId ? `<a data-url="https://myanimelist.net/anime/${d.malId}">MyAnimeList ${ICO.external}</a>` : "");
     elsD.dLinks.querySelectorAll("a").forEach((a) =>
       a.addEventListener("click", () => invoke("open_url", { url: a.dataset.url })));
     updateMyListBtn();
@@ -124,7 +124,7 @@
   function updateMyListBtn() {
     if (!currentDetails) return;
     const saved = myList()[currentDetails.anilistId];
-    elsD.dMyList.textContent = saved ? `✓ ${saved.listStatus || "In your list"}` : "Add to list";
+    elsD.dMyList.innerHTML = saved ? `${ICO.check} ${esc(saved.listStatus || "In your list")}` : "Add to list";
   }
   /* Add-to-list chooser sheet (v0.3.0): pick which list, like the phone
    * app's status chips — the details page used to have no way to choose. */
@@ -135,7 +135,7 @@
     const id = currentDetails.anilistId;
     const current = list[id]?.listStatus || null;
     box.innerHTML = `<div class="sheet-head"><div class="sheet-title">Save to list</div>
-      <button class="sheet-x" id="lcClose" aria-label="Close">✕</button></div>
+      <button class="sheet-x" id="lcClose" aria-label="Close">${ICO.x}</button></div>
       <div class="sheet-sub">${esc(titleOf(currentDetails))}</div>
       <div class="status-list"></div>
       ${current ? `<button class="btn pill danger block" id="lcRemove">Remove from My List</button>` : ""}`;
@@ -143,7 +143,7 @@
     LIST_STATUSES.forEach((st) => {
       const b = document.createElement("button");
       b.className = "status-row" + (current === st ? " active" : "");
-      b.innerHTML = `<span>${esc(st)}</span>${current === st ? `<span class="status-check">✓</span>` : ""}`;
+      b.innerHTML = `<span>${esc(st)}</span>${current === st ? `<span class="status-check">${ICO.check}</span>` : ""}`;
       b.onclick = () => {
         const l = myList();
         l[id] = { anilistId: id, malId: currentDetails.malId, title: titleOf(currentDetails),
@@ -200,7 +200,7 @@
   };
   elsD.dDescMore.onclick = () => {
     const clamped = elsD.dDesc.classList.toggle("clamped");
-    elsD.dDescMore.textContent = clamped ? "…more" : "Show less";
+    elsD.dDescMore.textContent = clamped ? "Show more" : "Show less";
   };
   elsD.dAudioPill.onclick = () => {
     const counts = epCounts();
@@ -212,7 +212,7 @@
   };
   elsD.dServerPill.onclick = () => {
     if (window.Player?.isPlaying()) {
-      toast("Use the ⚙ button in the player to switch server.");
+      toast("Use the settings button in the player to switch server.");
     } else {
       toast("Play an episode first, then switch server from the player settings.");
     }
@@ -255,7 +255,7 @@
         <div class="ep-info"><div class="ep-title">Episode ${ep}</div>
         <div class="ep-sub">${currentDetails.duration ? currentDetails.duration + " min" : ""}${watched.includes(ep) ? " · Watched" : ""}</div>
         ${pct > 0 ? `<div class="ep-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
-        <button class="kebab" title="More">⋮</button>`;
+        <button class="kebab" title="More" aria-label="More options">${ICO.more}</button>`;
       row.onclick = () => playEpisode(ep);
       row.querySelector(".kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
       elsD.epList.appendChild(row);
@@ -276,7 +276,7 @@
         title: titleOf(currentDetails), cover: coverOf(currentDetails),
       });
       toast(`Download queued: Ep ${ep}`);
-    } catch (err) { toast("Download failed to start: " + err); }
+    } catch (err) { toast("Download failed to start. Try again."); }
   }
   function openKebab(e, ep) {
     const menu = els.kebabMenu;
@@ -290,11 +290,6 @@
         if (isWatched) store.set(`as_watched_${currentDetails.anilistId}`, w.filter((x) => x !== ep));
         else { w.push(ep); store.set(`as_watched_${currentDetails.anilistId}`, w); }
         renderEpisodeList();
-      }],
-      ["Copy link", () => {
-        const url = `https://anilist.co/anime/${currentDetails.anilistId}`;
-        if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast("Link copied")).catch(() => toast(url));
-        else toast(url);
       }],
     ];
     items.forEach(([label, fn]) => {
@@ -329,7 +324,7 @@
     let dirPath = "";
     try { dirPath = (await invoke("get_download_dir")).dir || ""; } catch { /* show blank */ }
     box.innerHTML = `<div class="sheet-head"><div class="sheet-title">Download all</div>
-      <button class="sheet-x" id="dlClose" aria-label="Close">✕</button></div>
+      <button class="sheet-x" id="dlClose" aria-label="Close">${ICO.x}</button></div>
       <div class="sheet-anime"><img src="${esc(imgUrl(coverOf(currentDetails)))}" data-raw="${esc(coverOf(currentDetails))}" alt="">
       <div><div class="sheet-anime-title">${esc(titleOf(currentDetails))}</div>
       <div class="sheet-sub">${maxEp} episode${maxEp > 1 ? "s" : ""} available</div></div></div>
@@ -339,7 +334,7 @@
       <div class="sheet-row"><span class="sheet-label">Quality</span><span class="pill-row" id="dlQuality"></span></div>
       <div class="sheet-row"><span class="sheet-label">Location</span><span class="pill-row" id="dlLoc"></span></div>
       <div class="sheet-path" id="dlPath">${esc(dirPath)}</div>
-      <div class="sheet-row hidden" id="dlCustomRow"><input id="dlCustomPath" type="text" placeholder="Custom folder path…" value="${esc(dirPath)}"><button class="btn small" id="dlCustomApply">Apply</button></div>
+      <div class="sheet-row hidden" id="dlCustomRow"><input id="dlCustomPath" type="text" placeholder="Custom folder path…" value="${esc(dirPath)}" aria-label="Custom folder path"><button class="btn small" id="dlCustomApply">Apply</button></div>
       <div class="sheet-row"><span class="sheet-label">Episodes</span><span class="range-row"><label>Ep <input id="dlFrom" type="number" min="1" max="${maxEp}" value="1"></label>–<label>Ep <input id="dlTo" type="number" min="1" max="${maxEp}" value="${maxEp}"></label></span></div>
       <div class="sheet-note">Free on desktop — no ads, no unlock.</div>
       <div class="sheet-actions"><button class="btn pill block" id="dlCancel">Close</button>
@@ -384,7 +379,7 @@
         const r = await invoke("set_download_dir", { path: next });
         box.querySelector("#dlPath").textContent = r.dir;
         toast("Download folder updated");
-      } catch (e) { toast("Could not use that folder: " + e); }
+      } catch (e) { toast("Could not use that folder."); }
     };
     box.querySelector("#dlClose").onclick = () => closeSheet();
     box.querySelector("#dlCancel").onclick = () => closeSheet();

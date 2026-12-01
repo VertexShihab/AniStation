@@ -1,20 +1,31 @@
-/* AniStation Desktop v0.3.1 — player.
- * AniFam's layout (top bar, centre controls, red seek bar, settings
- * sheet, idle auto-hide, keyboard + hold fast-forward) restyled to
- * AniStation (black, white pills, red seek fill). v0.3.1: the player is
- * a REAL full-window surface — opaque black, fills the whole window,
- * no app visible behind it (the v0.3.1 popup showed the dimmed app
- * around an inset card). F is true fullscreen (only the player, no
- * chrome at all); Esc exits fullscreen, then closes the player. The
- * settings sheet is a CENTERED popup card (Download All sheet style),
- * not a bottom sheet. VLC-style features: M mute, B sub/dub toggle,
- * F fullscreen, A cycles aspect ratio (16:10 default, then 16:9, 4:3,
- * 21:9, 1:1, 5:4). The mini-player toggle moves the SAME <video>
- * element into a floating corner player so playback continues while
- * browsing. Playback still goes through the Rust loopback HLS proxy
- * (see api.rs / hls.rs) — this file only drives it. Prefs persist
- * globally AND per anime (server, audio, subtitle, volume, speed,
- * aspect ratio) in settings.perAnime. */
+/* AniStation Desktop v0.4.1 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+ * Bottom-bar-only controls: no center overlay controls at all.
+ * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
+ * fullscreen (never pauses); in fullscreen a click toggles the
+ * controls show/hide only. Pause/resume is Space/K only. Double-click
+ * on the left/right third seeks ±10s (when the double-tap setting is
+ * on); double-click in the center is the same as a single click.
+ * Clicks on control elements never touch the video handlers — they
+ * live on the video element itself. The settings sheet is a COMPACT
+ * top-right Liquid Glass panel (Android-style rows: icon + label
+ * left, current value right); picker rows open a small inline box
+ * anchored to the row, the panel itself never grows. Audio track is
+ * always present (Japanese = sub, English = dub — same reload as
+ * the B key). No native `title` tooltips anywhere in the player:
+ * they rendered as solid black boxes, so buttons keep aria-labels
+ * only.
+ * Subtitles load through the Rust /sub proxy route (same per-playback
+ * Referer/Origin headers as the HLS proxy) — the old fetch_text path
+ * sent only a User-Agent and hosts like mimi's .vtt host 403'd. On a
+ * subtitle failure the player silently tries the next track (same
+ * language first, then any) and only toasts a short human message when
+ * every track fails — never a URL, never an HTTP code.
+ * All player buttons are SVG from the shared ICO set (icons.js); the CC
+ * button keeps the standard "CC" text label and the aspect button keeps
+ * its text label. No emoji, no console output. Playback still goes
+ * through the Rust loopback HLS proxy (see api.rs / hls.rs). Prefs
+ * persist globally AND per anime (server, audio, subtitle, volume,
+ * speed, aspect ratio) in settings.perAnime. */
 (function () {
   const IDLE_MS = 3000;
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -27,19 +38,12 @@
     <div id="playerLoading" class="player-overlay hidden"><div class="spinner"></div></div>
     <div id="playerError" class="player-overlay error hidden"><div><div id="playerErrorMsg"></div><button id="playerRetry" class="btn pill white" style="margin-top:14px">Retry</button></div></div>
     <div class="p-chrome p-top">
-      <button id="btnBack" class="p-btn" title="Back">‹</button>
+      <button id="btnBack" class="p-btn" aria-label="Back"></button>
       <img class="p-logo" src="assets/icon.png" alt="" aria-hidden="true">
       <div class="p-title-block"><div class="p-title" id="pTitle"></div><div class="p-sub" id="pSub"></div></div>
-      <button id="btnMini" class="p-btn" title="Mini player">▣</button>
-      <button id="btnCC" class="p-btn" title="Subtitles">CC</button>
-      <button id="btnGear" class="p-btn" title="Settings">⚙</button>
-    </div>
-    <div class="p-chrome p-center">
-      <button id="btnPrevEp" class="p-btn p-side" title="Previous episode">⏮</button>
-      <button id="btnBack10" class="p-btn p-side" title="Back 10s">−10</button>
-      <button id="btnPlay" class="p-btn p-big" title="Play / Pause">▶</button>
-      <button id="btnFwd10" class="p-btn p-side" title="Forward 10s">+10</button>
-      <button id="btnNextEp" class="p-btn p-side" title="Next episode">⏭</button>
+      <button id="btnMini" class="p-btn" aria-label="Mini player"></button>
+      <button id="btnCC" class="p-btn p-cc" aria-label="Subtitles">CC</button>
+      <button id="btnGear" class="p-btn" aria-label="Settings"></button>
     </div>
     <div id="skipBox" class="hidden"><button id="skipBtn">Skip Intro</button></div>
     <div id="pToast" class="p-toast hidden"></div>
@@ -51,23 +55,35 @@
         <div class="p-seek" id="seekTrack"><div class="track"><div class="buf" id="seekBuf"></div><div class="fill" id="seekFill"></div><div class="thumb" id="seekThumb"></div></div><div class="tip" id="seekTip"></div><div id="seekMarks"></div></div>
       </div>
       <div class="p-controls">
-        <button id="btnPlay2" class="p-btn" title="Play / Pause">▶</button>
-        <button id="btnMute" class="p-btn" title="Mute"></button>
-        <input id="volBar" class="p-vol" type="range" min="0" max="100" value="100">
+        <button id="btnPlay" class="p-btn" aria-label="Play or pause"></button>
+        <button id="btnMute" class="p-btn" aria-label="Mute"></button>
+        <input id="volBar" class="p-vol" type="range" min="0" max="100" value="100" aria-label="Volume">
         <span class="spacer"></span>
-        <button id="btnDl" class="p-btn" title="Download episode">⬇</button>
-        <button id="btnPip" class="p-btn" title="Picture in picture">⧉</button>
-        <button id="btnAspect" class="p-btn p-aspect" title="Aspect ratio (A)">16:10</button>
-        <button id="btnFull" class="p-btn" title="Fullscreen">⛶</button>
+        <button id="btnDl" class="p-btn" aria-label="Download episode"></button>
+        <button id="btnPip" class="p-btn" aria-label="Picture in picture"></button>
+        <button id="btnAspect" class="p-btn p-aspect" aria-label="Aspect ratio">16:10</button>
+        <button id="btnFull" class="p-btn" aria-label="Fullscreen"></button>
       </div>
     </div>
     <div id="pSheetBackdrop" class="p-sheet-backdrop hidden"></div>
-    <div id="pSheet" class="p-sheet hidden">
-      <div class="p-sheet-head"><h4>Settings</h4><button id="sheetClose" class="sheet-x" title="Close" aria-label="Close settings">✕</button></div>
+    <div id="pSheet" class="p-sheet hidden" role="dialog" aria-label="Player settings">
+      <div class="p-sheet-head"><h4>Settings</h4><button id="sheetClose" class="sheet-x" aria-label="Close settings"></button></div>
       <div id="sheetBody"></div>
-    </div>`;
+    </div>
+    <div id="pSheetPop" class="p-sheet-pop hidden" role="menu"></div>`;
   const video = wrap.querySelector("#video");
   const q = (s) => wrap.querySelector(s);
+
+  // SVG icons (shared ICO set) — painted once at build, swapped by state.
+  q("#btnBack").innerHTML = ICO.chevronLeft;
+  q("#btnMini").innerHTML = ICO.pip;
+  q("#btnGear").innerHTML = ICO.settings;
+  q("#btnPlay").innerHTML = ICO.play;
+  q("#btnMute").innerHTML = ICO.volume;
+  q("#btnDl").innerHTML = ICO.download;
+  q("#btnPip").innerHTML = ICO.pip;
+  q("#btnFull").innerHTML = ICO.fullscreen;
+  q("#sheetClose").innerHTML = ICO.x;
 
   const ASPECTS = ["16:10", "16:9", "4:3", "21:9", "1:1", "5:4"];
   let ctx = null;            // {details, episode, type}
@@ -140,7 +156,7 @@
     wrap.classList.add("idle");
   }
   wrap.addEventListener("mousemove", (e) => {
-    overChrome = !!e.target.closest?.(".p-top, .p-bottom, .p-sheet, #skipBox");
+    overChrome = !!e.target.closest?.(".p-top, .p-bottom, .p-sheet, .p-sheet-pop, #skipBox");
     wake();
   });
   wrap.addEventListener("click", (e) => { if (e.target !== video) wake(); });
@@ -218,7 +234,7 @@
     }
     invoke("api_servers", { anilistId: ctx.details.anilistId, malId: ctx.details.malId || 0, episode: ctx.episode })
       .then((s) => { if (g === gen) { servers = s; tryServersInOrder(g); } })
-      .catch((e) => { if (g === gen) showError("Could not load servers: " + e); });
+      .catch(() => { if (g === gen) showError("Could not load servers. Please try again."); });
     wake(true);
   }
   function stop() {
@@ -301,7 +317,7 @@
         await loadSourcesIntoPlayer(data, g);
         return;
       } catch (e) {
-        console.warn("server failed:", srv.id, e);
+        // Next server in the order — failures are silent by design.
       }
     }
     if (g === gen) showError("All servers failed for this episode. Try another server or episode.");
@@ -318,7 +334,7 @@
       perAnime().server = providerId; savePerAnime();
       await loadSourcesIntoPlayer(data, g);
     } catch (e) {
-      if (g === gen) showError("Server " + providerId + " failed: " + e);
+      if (g === gen) showError("Server " + providerId + " failed. Try another server.");
     }
   }
   async function loadSourcesIntoPlayer(data, g) {
@@ -346,10 +362,10 @@
         pendingResume = resumeAt;
         video.play().catch(() => { /* gesture needed */ });
         pushHistory();
-        if (sheetOpen) renderSheet();
+        if (sheetOpen) renderSheet(true);
       });
-      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => { if (sheetOpen) renderSheet(); });
-      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => { if (sheetOpen) renderSheet(); });
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => { if (sheetOpen) renderSheet(true); });
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => { if (sheetOpen) renderSheet(true); });
       hls.on(Hls.Events.ERROR, (_e, err) => {
         if (!err.fatal) return;
         if (err.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -366,7 +382,7 @@
         } else if (err.type === Hls.ErrorTypes.NETWORK_ERROR) {
           showError("Network error loading the stream. Try another server.");
         } else {
-          showError("Playback error: " + (err.details || err.type));
+          showError("Playback error. Try another server.");
         }
       });
       hls.loadSource(`${proxyBase}/hls?url=${encodeURIComponent(master)}`);
@@ -397,14 +413,28 @@
     if (idx < 0) idx = subTracks.findIndex((t) => t.default);
     if (idx >= 0) selectSubtitle(idx);
   }
-  async function selectSubtitle(idx) {
+  /* Load one subtitle track through the Rust /sub proxy (same
+   * per-playback headers as the stream proxy — the host checks Referer).
+   * Returns the index that actually ended up playing, or -1. On failure
+   * the next untried track is tried silently — same language first, then
+   * any language. Only when every track fails does the user hear about
+   * it, with one short human message and no URL or error code. */
+  async function selectSubtitle(idx, tried) {
+    tried = tried || new Set();
     subIndex = idx;
     video.querySelectorAll("track").forEach((t) => t.remove());
-    if (idx < 0) { perAnime().sub = null; savePerAnime(); return; }
+    if (idx < 0) {
+      perAnime().sub = null; savePerAnime();
+      if (sheetOpen) renderSheet();
+      return -1;
+    }
     const tr = subTracks[idx];
-    perAnime().sub = tr.label || tr.lang; savePerAnime();
+    tried.add(idx);
     try {
-      const raw = await invoke("fetch_text", { url: tr.url });
+      await ensureProxyBase();
+      const resp = await fetch(`${proxyBase}/sub?url=${encodeURIComponent(tr.url)}`);
+      if (!resp.ok) throw new Error("subtitle fetch failed");
+      const raw = await resp.text();
       const vtt = Subs.convertSubtitle(raw, tr.url, settings.subStyle.position);
       const blob = new Blob([vtt], { type: "text/vtt" });
       const trackEl = document.createElement("track");
@@ -415,15 +445,30 @@
       video.appendChild(trackEl);
       trackEl.addEventListener("load", () => { trackEl.track.mode = "showing"; });
       setTimeout(() => { if (trackEl.track) trackEl.track.mode = "showing"; }, 300);
+      perAnime().sub = tr.label || tr.lang; savePerAnime();
+      if (sheetOpen) renderSheet();
+      return idx;
     } catch (e) {
-      toast("Subtitle failed: " + e);
+      const sameLang = subTracks.findIndex((t, i) => !tried.has(i) && (t.lang || "") === (tr.lang || ""));
+      const anyOther = subTracks.findIndex((t, i) => !tried.has(i));
+      const next = sameLang >= 0 ? sameLang : anyOther;
+      if (next >= 0) return selectSubtitle(next, tried);
+      subIndex = -1;
+      perAnime().sub = null; savePerAnime();
+      toast("Subtitles unavailable for this episode");
+      if (sheetOpen) renderSheet();
+      return -1;
     }
   }
-  function cycleSubtitle() {
-    if (!subTracks.length) { toast("No subtitles available"); return; }
+  async function cycleSubtitle() {
+    if (!subTracks.length) { toast("No subtitles available"); return -1; }
     const next = subIndex >= subTracks.length - 1 ? -1 : subIndex + 1;
-    selectSubtitle(next);
-    toast(next < 0 ? "Subtitles off" : `Subtitles: ${subTracks[next].label || subTracks[next].lang}`);
+    const got = await selectSubtitle(next);
+    if (next < 0) toast("Subtitles off");
+    else if (got >= 0) toast(`Subtitles: ${subTracks[got].label || subTracks[got].lang}`);
+    // got < 0 with next >= 0: selectSubtitle already toasted the
+    // "unavailable" message — do not toast twice.
+    return got;
   }
 
   /* ---------- seek bar ---------- */
@@ -517,12 +562,13 @@
   /* ---------- controls ---------- */
   function togglePlay() { if (video.paused) video.play().catch(() => {}); else video.pause(); }
   function paintPlay() {
-    const paused = video.paused;
-    q("#btnPlay").textContent = paused ? "▶" : "⏸";
-    q("#btnPlay2").textContent = paused ? "▶" : "⏸";
+    q("#btnPlay").innerHTML = video.paused ? ICO.play : ICO.pause;
   }
   function paintMute() {
     q("#btnMute").innerHTML = video.muted || video.volume === 0 ? ICO.mute : ICO.volume;
+  }
+  function paintFullscreen() {
+    q("#btnFull").innerHTML = fsOn ? ICO.fullscreenExit : ICO.fullscreen;
   }
   /* Aspect ratio (v0.3.0, VLC-style): real video sizing — the wrap's
    * aspect-ratio box changes and the video letterboxes inside it. */
@@ -540,21 +586,28 @@
     pToast(`Aspect ratio ${next}`);
     if (sheetOpen) renderSheet();
   }
-  /* Sub/dub toggle (v0.3.0, B key): flip the audio type and reload the
-   * episode from the servers list for the other type. */
-  function toggleSubDub() {
+  /* Sub/dub switch (v0.3.0, B key; v0.4.1 also the Audio track row):
+   * flip the audio type and reload the episode from the servers list
+   * for the other type, resuming at the saved position (progress is
+   * saved first, loadSourcesIntoPlayer resumes from it). */
+  function setAudioType(type) {
     if (!ctx || !window.Details) return;
-    const other = ctx.type === "sub" ? "dub" : "sub";
+    if (ctx.type === type) return;
     const counts = Details.epCounts();
-    if (!counts[other]) { pToast(`No ${other} episodes for this anime.`); return; }
-    ctx = { ...ctx, type: other };
+    if (!counts[type]) { pToast(`No ${type} episodes for this anime.`); return; }
+    saveProgress(true);
+    ctx = { ...ctx, type };
     paintTitle();
-    pToast(other === "sub" ? "Subtitled" : "Dubbed");
+    pToast(type === "sub" ? "Subtitled" : "Dubbed");
     const g = ++gen;
     showLoading(true);
     invoke("api_servers", { anilistId: ctx.details.anilistId, malId: ctx.details.malId || 0, episode: ctx.episode })
       .then((sv) => { if (g === gen) { servers = sv; tryServersInOrder(g); } })
-      .catch((e) => { if (g === gen) showError("Could not load servers: " + e); });
+      .catch(() => { if (g === gen) showError("Could not load servers. Please try again."); });
+  }
+  function toggleSubDub() {
+    if (!ctx) return;
+    setAudioType(ctx.type === "sub" ? "dub" : "sub");
   }
   /* Prefetch (v0.3.0): warm servers + the preferred server's sources in
    * the background; open() consumes the cache when it matches. */
@@ -605,6 +658,7 @@
     // on F by itself, so this exit branch mainly serves the button.
     if (fsOn) { fsOn = false; document.exitFullscreen(); }
     else { fsOn = true; wrap.requestFullscreen?.(); }
+    paintFullscreen();
   }
   // Keep the fullscreen button in step with the real state. No
   // "Press Esc again" hint here: the exit event cannot tell an
@@ -615,15 +669,9 @@
   document.addEventListener("fullscreenchange", () => {
     const fs = !!document.fullscreenElement;
     fsOn = fs;
-    q("#btnFull").classList.toggle("fs-on", fs);
-    q("#btnFull").title = fs ? "Exit fullscreen (F)" : "Fullscreen (F)";
+    paintFullscreen();
   });
   q("#btnPlay").onclick = togglePlay;
-  q("#btnPlay2").onclick = togglePlay;
-  q("#btnPrevEp").onclick = () => playEpisodeDelta(-1);
-  q("#btnNextEp").onclick = () => playEpisodeDelta(1);
-  q("#btnBack10").onclick = () => nudge(-10);
-  q("#btnFwd10").onclick = () => nudge(10);
   q("#btnMute").onclick = () => {
     video.muted = !video.muted;
     paintMute();
@@ -642,9 +690,9 @@
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
       else await video.requestPictureInPicture();
-    } catch (e) { toast("Picture-in-picture unavailable: " + e); }
+    } catch (e) { toast("Picture-in-picture unavailable"); }
   };
-  q("#btnCC").onclick = cycleSubtitle;
+  q("#btnCC").onclick = () => { cycleSubtitle().then(() => { if (sheetOpen) renderSheet(true); }); };
   q("#btnGear").onclick = () => (sheetOpen ? closeSheet() : openSheet());
   q("#playerRetry").onclick = () => {
     hideError();
@@ -672,7 +720,7 @@
   video.addEventListener("playing", () => {
     if (diag.tOpen && !diag.tFirstFrame) {
       diag.tFirstFrame = performance.now();
-      if (sheetOpen) renderSheet();
+      if (sheetOpen) renderSheet(true);
     }
   });
   video.addEventListener("pause", () => { paintPlay(); wake(true); saveProgress(true); });
@@ -699,8 +747,23 @@
     perAnime().speed = video.playbackRate; savePerAnime();
     settings.speed = video.playbackRate; saveSettings();
   });
-  // click = toggle controls (paused: resume), double-click = fullscreen or
-  // left/right-half seek; hold (>400ms) = fast-forward while held.
+  // Video click (v0.4.1): a LEFT-CLICK on the video surface enters
+  // fullscreen — it NEVER pauses. In fullscreen the same click only
+  // toggles the controls show/hide (wake() re-arms the 3s auto-hide).
+  // Pause/resume is Space/K only. Single vs double click is separated
+  // by the 220ms timer below, so a double-click never also fires the
+  // single-click action.
+  function handleVideoClick() {
+    if (fsOn) {
+      if (wrap.classList.contains("idle")) wake();
+      else hideChrome();
+    } else {
+      toggleFullscreen();
+    }
+  }
+  // click = fullscreen / controls toggle; double-click = left/right
+  // third seek (when enabled) or the same as a single click in the
+  // center; hold (>400ms) = fast-forward while held.
   video.addEventListener("pointerdown", (e) => {
     downAt = Date.now();
     holding = false;
@@ -718,11 +781,7 @@
     if (holding) { holding = false; video.playbackRate = perAnime().speed || settings.speed || 1; return; }
     if (Date.now() - downAt > 400) return;
     clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => {
-      if (video.paused) { togglePlay(); wake(true); }
-      else if (wrap.classList.contains("idle")) wake(true);
-      else hideChrome();
-    }, 220);
+    clickTimer = setTimeout(handleVideoClick, 220);
   });
   video.addEventListener("dblclick", (e) => {
     clearTimeout(clickTimer);
@@ -731,7 +790,7 @@
     const x = (e.clientX - r.left) / r.width;
     if (settings.doubleTapSkip && x < 0.33) nudge(-10);
     else if (settings.doubleTapSkip && x > 0.66) nudge(10);
-    else toggleFullscreen();
+    else handleVideoClick();
   });
   video.addEventListener("wheel", (e) => {
     if (!settings.volGestures) return;
@@ -797,7 +856,27 @@
     }
   }
 
-  /* ---------- settings sheet (v0.3.1: CENTERED popup, Download All style) ---------- */
+  /* ---------- settings panel (v0.4.1: COMPACT Android-style) ----------
+   * One line per row: icon + label left, current value right (like the
+   * Android bottom sheet). Picker rows open a SMALL inline box right
+   * there, anchored to the row and floating over the panel — the panel
+   * itself never grows. Audio track is ALWAYS present: Japanese = sub,
+   * English = dub; switching reloads the stream at the same position,
+   * exactly like the B key. Keyboard shortcuts live in You → Player
+   * settings, not in this panel. */
+  const PROVIDER_INFO = {
+    mimi: "High quality, Soft sub, High accuracy",
+    shiro: "High quality, Soft sub, High accuracy",
+    punch: "Multi-quality, Hard sub, Medium accuracy",
+    sora: "Multi-audio, Soft sub, Medium accuracy",
+    poko: "Multi-quality, Soft sub, High accuracy",
+  };
+  const PROVIDER_ORDER = ["mimi", "shiro", "punch", "sora", "poko"];
+  let popKind = null; // which inline picker box is open, if any
+  function closePop() {
+    popKind = null;
+    q("#pSheetPop").classList.add("hidden");
+  }
   function openSheet() {
     sheetOpen = true;
     q("#pSheetBackdrop").classList.remove("hidden");
@@ -807,113 +886,171 @@
   }
   function closeSheet() {
     sheetOpen = false;
+    closePop();
     q("#pSheet").classList.add("hidden");
     q("#pSheetBackdrop").classList.add("hidden");
+    wake(); // re-arm the idle auto-hide timer (v0.4.1 fix: while the
+    // sheet was open wake() never scheduled it, so the chrome would
+    // otherwise stay visible until the next mouse move)
   }
   q("#sheetClose").onclick = () => closeSheet();
   q("#pSheetBackdrop").onclick = () => closeSheet();
-  function sheetRow(label, valueText, optsHtml) {
-    return `<div class="p-sheet-row"><div><div class="lbl">${label}</div><div class="val">${valueText || ""}</div></div><div class="opt-row">${optsHtml || ""}</div></div>`;
+  function setRow(icon, label, value, kind) {
+    return `<button type="button" class="p-set-row" data-pop="${kind}" aria-haspopup="true" aria-expanded="false">
+      <span class="row-ico">${icon || ""}</span><span class="lbl">${label}</span>
+      <span class="row-val">${esc(value)}</span><span class="row-chev">${ICO.chevronRight}</span></button>`;
   }
-  function renderSheet() {
+  function tglRow(icon, label, sub, checked, id) {
+    return `<div class="p-sheet-row"><div class="row-head"><span class="row-ico">${icon}</span><div><div class="lbl">${label}</div><div class="val">${sub}</div></div></div>
+      <label class="switch"><input type="checkbox" id="${id}" ${checked ? "checked" : ""} aria-label="${label}"><span class="sl"></span></label></div>`;
+  }
+  function renderSheet(preservePop) {
     const body = q("#sheetBody");
+    /* Background re-renders (HLS events: manifest parsed, audio track
+     * switched, first frame) must NOT close an open picker box — the
+     * user may be reading it. Keep the same box open, re-anchored to
+     * its (rebuilt) row, with fresh option values. A plain call
+     * (panel just opened, or a picker option was just chosen) closes
+     * any open box as before. */
+    const wasPop = preservePop ? popKind : null;
+    if (!wasPop) closePop();
     const hasStream = !!hls || !!video.src;
-    const noStream = `<span style="color:#888">Not available</span>`;
     let html = "";
-    // Quality
-    let qOpts = noStream;
-    if (hls?.levels?.length) {
-      qOpts = [`<button class="opt${hls.nextLevel === -1 ? " active" : ""}" data-q="-1">Auto</button>`]
-        .concat(hls.levels.map((lv, i) =>
-          `<button class="opt${hls.nextLevel === i ? " active" : ""}" data-q="${i}">${lv.height}p</button>`))
-        .join("");
+    // Quality — current level as the value.
+    const qVal = hls?.levels?.length
+      ? (hls.nextLevel === -1 ? "Auto" : ((hls.levels[hls.nextLevel]?.height || "?") + "p"))
+      : "Auto";
+    html += setRow(ICO.gauge, "Quality", qVal, "quality");
+    // Audio track — ALWAYS present (v0.4.1): Japanese = sub, English = dub.
+    html += setRow(ICO.audio, "Audio track", ctx?.type === "dub" ? "English" : "Japanese", "audio");
+    // Subtitles — only when the episode actually has subtitle tracks.
+    if (subTracks.length) {
+      html += setRow(`<span class="cc-mark">CC</span>`, "Subtitles",
+        subIndex >= 0 ? (subTracks[subIndex]?.label || subTracks[subIndex]?.lang || "") : "Off", "sub");
     }
-    html += sheetRow("Quality", "", qOpts);
-    // Audio
-    let aOpts = noStream;
-    if (hls?.audioTracks?.length) {
-      aOpts = hls.audioTracks.map((tr, i) =>
-        `<button class="opt${hls.audioTrack === i ? " active" : ""}" data-a="${i}">${esc(tr.name || tr.lang || "Audio " + (i + 1))}</button>`).join("");
-    }
-    html += sheetRow("Audio track", "", aOpts);
     // Server
-    let sOpts = noStream;
-    const order = serverOrder();
-    if (ctx?.offline) sOpts = `<span style="color:#888">Downloaded copy</span>`;
-    else if (order.length) {
-      sOpts = order.map((srv) =>
-        `<button class="opt${srv.id === currentProvider ? " active" : ""}" data-s="${esc(srv.id)}">${esc(srv.id)}${srv.default ? " ★" : ""}</button>`).join("");
-    }
-    html += sheetRow("Server", "", sOpts);
+    if (!ctx?.offline) html += setRow(ICO.server, "Server", currentProvider || "Auto", "server");
     // Aspect ratio (VLC-style)
-    const arOpts = ASPECTS.map((r) =>
-      `<button class="opt${(settings.aspectRatio || "16:10") === r ? " active" : ""}" data-ar="${r}">${r}</button>`).join("");
-    html += sheetRow("Aspect ratio", "A key cycles", arOpts);
-    // Download
-    if (!ctx?.offline) html += sheetRow("Download", "", `<button class="opt" data-dl="1">Download episode</button>`);
-    // Speed
-    const spOpts = SPEEDS.map((s) =>
-      `<button class="opt${video.playbackRate === s ? " active" : ""}" data-sp="${s}">${s.toFixed(s % 1 ? 2 : 1)}x</button>`).join("");
-    html += sheetRow("Playback speed", "", spOpts);
+    html += setRow(ICO.fullscreen, "Aspect ratio", settings.aspectRatio || "16:10", "aspect");
+    // Download — not for downloaded copies.
+    if (!ctx?.offline) html += setRow(ICO.download, "Download", "Available", "download");
+    // Playback speed
+    const sp = video.playbackRate;
+    html += setRow(ICO.clock, "Playback speed", (sp % 1 ? sp.toFixed(2) : sp.toFixed(1)) + "x", "speed");
     // Auto Skip / Auto Next
-    html += `<div class="p-sheet-row"><div><div class="lbl">Auto Skip</div><div class="val">Skip intro / outro automatically</div></div>
-      <label class="switch"><input type="checkbox" id="swAutoSkip" ${settings.autoSkip ? "checked" : ""}><span class="sl"></span></label></div>`;
-    html += `<div class="p-sheet-row"><div><div class="lbl">Auto Next</div><div class="val">Play the next episode automatically</div></div>
-      <label class="switch"><input type="checkbox" id="swAutoNext" ${settings.autoNext ? "checked" : ""}><span class="sl"></span></label></div>`;
-    html += `<div class="p-sheet-row"><div><div class="lbl">Subtitles</div><div class="val">${subIndex >= 0 ? esc(subTracks[subIndex]?.label || "") : "Off"}</div></div>
-      <div class="opt-row"><button class="opt" data-cc="1">Change</button></div></div>`;
-    // Diagnostics + shortcuts (v0.3.0)
+    html += tglRow(ICO.skipFwd, "Auto Skip", "Skip intro / outro automatically", settings.autoSkip, "swAutoSkip");
+    html += tglRow(ICO.play, "Auto Next", "Play the next episode automatically", settings.autoNext, "swAutoNext");
+    // Diagnostics footer — one muted line, not a row.
     const ttf = diag.tFirstFrame ? ((diag.tFirstFrame - diag.tOpen) / 1000).toFixed(1) + "s" : "—";
-    html += `<div class="p-sheet-row"><div><div class="lbl">Stream started in</div><div class="val">${ttf}${diag.provider ? ` · server ${esc(diag.provider)}` : ""}</div></div></div>`;
-    html += `<div class="p-sheet-row"><div><div class="lbl">Keyboard shortcuts</div><div class="val">Space / K play-pause · ← → seek 10s · ↑ ↓ volume · M mute · B sub/dub · A aspect ratio · F fullscreen · N / P next / prev episode · C subtitles · Esc back</div></div></div>`;
+    html += `<div class="p-sheet-foot">Stream started in ${ttf}</div>`;
     body.innerHTML = html;
-    body.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
-      hls.nextLevel = Number(b.dataset.q);
-      renderSheet();
+    body.querySelectorAll("[data-pop]").forEach((b) => b.onclick = (e) => {
+      e.stopPropagation();
+      const kind = b.dataset.pop;
+      if (kind === "download") { closeSheet(); downloadCurrent(); return; }
+      if (popKind === kind) { closePop(); return; }
+      openPop(kind, b);
     });
-    body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => {
-      hls.audioTrack = Number(b.dataset.a);
-      renderSheet();
-    });
-    body.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => {
-      closeSheet();
-      showLoading(true);
-      loadFromServer(b.dataset.s, gen);
-    });
-    body.querySelectorAll("[data-dl]").forEach((b) => b.onclick = () => { closeSheet(); downloadCurrent(); });
-    body.querySelectorAll("[data-ar]").forEach((b) => b.onclick = () => {
-      settings.aspectRatio = b.dataset.ar;
-      saveSettings();
-      applyAspect();
-      renderSheet();
-    });
-    body.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
-      video.playbackRate = Number(b.dataset.sp);
-      pToast(`Speed ${video.playbackRate}×`);
-      renderSheet();
-    });
-    body.querySelectorAll("[data-cc]").forEach((b) => b.onclick = () => { cycleSubtitle(); renderSheet(); });
     const swS = body.querySelector("#swAutoSkip");
     if (swS) swS.onchange = () => { settings.autoSkip = swS.checked; saveSettings(); };
     const swN = body.querySelector("#swAutoNext");
     if (swN) swN.onchange = () => { settings.autoNext = swN.checked; saveSettings(); };
     if (!hasStream) {
-      body.querySelectorAll(".opt").forEach((b) => { if (!b.dataset.dl) b.disabled = true; });
+      body.querySelectorAll("[data-pop]").forEach((b) => { if (b.dataset.pop !== "download") b.disabled = true; });
     }
+    if (wasPop) {
+      const anchor = body.querySelector(`[data-pop="${wasPop}"]`);
+      if (anchor && !anchor.disabled) openPop(wasPop, anchor);
+    }
+  }
+  /* Inline picker box: one small box anchored to the clicked row, the
+   * same width as the panel, floating over the rows below it (never
+   * pushing the panel taller). Positioned against #playerWrap so it
+   * works in the popup and in fullscreen alike. */
+  function popOpt(name, desc, active, attrs) {
+    return `<button type="button" class="p-pop-opt${active ? " active" : ""}" ${attrs}>
+      <span class="opt-txt"><span class="opt-name">${esc(name)}</span>${desc ? `<span class="opt-desc">${esc(desc)}</span>` : ""}</span>
+      ${active ? `<span class="opt-check">${ICO.check}</span>` : ""}</button>`;
+  }
+  function openPop(kind, anchor) {
+    const pop = q("#pSheetPop");
+    let html = "";
+    if (kind === "quality") {
+      const lvls = (hls?.levels || []).map((lv, i) => ({ i, h: lv.height || 0 }))
+        .sort((a, b) => b.h - a.h);
+      html = popOpt("Auto", "", hls?.nextLevel === -1, `data-q="-1"`)
+        + lvls.map((l) => popOpt(l.h + "p", "", hls?.nextLevel === l.i, `data-q="${l.i}"`)).join("");
+    } else if (kind === "audio") {
+      html = popOpt("Japanese", "Subtitled", ctx?.type === "sub", `data-a="sub"`)
+        + popOpt("English", "Dubbed", ctx?.type === "dub", `data-a="dub"`);
+    } else if (kind === "sub") {
+      html = popOpt("Off", "", subIndex < 0, `data-cc="-1"`)
+        + subTracks.map((t, i) => popOpt(t.label || t.lang || ("Track " + (i + 1)), "", subIndex === i, `data-cc="${i}"`)).join("");
+    } else if (kind === "server") {
+      const order = serverOrder().map((s) => s.id);
+      const ids = [...order, ...PROVIDER_ORDER.filter((id) => !order.includes(id))];
+      html = ids.map((id) => popOpt(id[0].toUpperCase() + id.slice(1), PROVIDER_INFO[id] || "",
+        currentProvider === id, `data-s="${esc(id)}"`)).join("");
+    } else if (kind === "aspect") {
+      html = ASPECTS.map((r) => popOpt(r, "", (settings.aspectRatio || "16:10") === r, `data-ar="${r}"`)).join("");
+    } else if (kind === "speed") {
+      html = SPEEDS.map((s) => popOpt((s % 1 ? s.toFixed(2) : s.toFixed(1)) + "x", "",
+        video.playbackRate === s, `data-sp="${s}"`)).join("");
+    }
+    pop.innerHTML = html;
+    pop.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
+      if (hls) hls.nextLevel = Number(b.dataset.q);
+      closePop(); renderSheet();
+    });
+    pop.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => {
+      closePop();
+      setAudioType(b.dataset.a);
+    });
+    pop.querySelectorAll("[data-cc]").forEach((b) => b.onclick = () => {
+      const idx = Number(b.dataset.cc);
+      closePop();
+      selectSubtitle(idx).then(() => { if (sheetOpen) renderSheet(); });
+    });
+    pop.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => {
+      closePop(); closeSheet(); showLoading(true); loadFromServer(b.dataset.s, gen);
+    });
+    pop.querySelectorAll("[data-ar]").forEach((b) => b.onclick = () => {
+      settings.aspectRatio = b.dataset.ar; saveSettings(); applyAspect();
+      closePop(); renderSheet();
+    });
+    pop.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
+      video.playbackRate = Number(b.dataset.sp);
+      pToast(`Speed ${video.playbackRate}×`);
+      closePop(); renderSheet();
+    });
+    popKind = kind;
+    pop.classList.remove("hidden");
+    pop.style.visibility = "hidden";
+    const wr = wrap.getBoundingClientRect();
+    const sr = q("#pSheet").getBoundingClientRect();
+    const ar = anchor.getBoundingClientRect();
+    const ph = pop.offsetHeight;
+    let top = ar.bottom - wr.top + 4;
+    if (top + ph > wr.height - 8) top = Math.max(8, ar.top - wr.top - ph - 4);
+    pop.style.left = (sr.left - wr.left) + "px";
+    pop.style.top = top + "px";
+    pop.style.width = sr.width + "px";
+    pop.style.visibility = "";
+    q("#sheetBody").querySelectorAll("[data-pop]").forEach((b) => b.setAttribute("aria-expanded", b.dataset.pop === kind ? "true" : "false"));
   }
 
   /* ---------- downloads ---------- */
   async function downloadCurrent() {
     if (!ctx) return;
     try {
-      const res = await invoke("dl_start", {
+      await invoke("dl_start", {
         anilistId: ctx.details.anilistId, malId: ctx.details.malId || 0,
         episode: ctx.episode, type: ctx.type, provider: currentProvider || "shiro",
         title: titleOf(ctx.details), cover: coverOf(ctx.details),
       });
       toast(`Download queued: Ep ${ctx.episode} — see Downloads`);
     } catch (e) {
-      toast("Download failed to start: " + e);
+      toast("Download failed to start");
     }
   }
   async function downloadEpisode(ep, type, provider) {
@@ -926,7 +1063,7 @@
       });
       toast(`Download queued: Ep ${ep}`);
     } catch (e) {
-      toast("Download failed to start: " + e);
+      toast("Download failed to start");
     }
   }
 
@@ -969,7 +1106,7 @@
       });
       hls.on(Hls.Events.ERROR, (_e, err) => {
         if (!err.fatal) return;
-        showError("Offline playback error: " + (err.details || err.type));
+        showError("Offline playback error. Try another episode.");
       });
       hls.loadSource(url);
       hls.attachMedia(video);

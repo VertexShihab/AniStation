@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.3.1 — You (Profile) page + all sub-pages.
+/* AniStation Desktop v0.4.0 — You (Profile) page + all sub-pages.
  * Local profile only: no sign-in, no cloud sync, no fake connected
  * state. AniList/MAL "Connect" opens the username-import flow and says
  * sync is local-only. Backup/Export write real files via Rust
@@ -18,7 +18,7 @@
   function row(ico, label, value, onClick, opts) {
     const b = document.createElement("button");
     b.className = "you-row" + (opts?.danger ? " danger" : "");
-    b.innerHTML = `<span class="ico">${ico}</span><span class="lbl">${esc(label)}</span>${value ? `<span class="val">${esc(value)}</span>` : ""}<span class="chev">›</span>`;
+    b.innerHTML = `<span class="ico">${ico}</span><span class="lbl">${esc(label)}</span>${value ? `<span class="val">${esc(value)}</span>` : ""}<span class="chev">${ICO.chevronRight}</span>`;
     if (opts?.disabled) b.disabled = true;
     if (onClick) b.onclick = onClick;
     return b;
@@ -60,7 +60,7 @@
       : acct.type === "local" ? "Local account" : "Guest";
     const head = document.createElement("div");
     head.className = "you-head";
-    head.innerHTML = `<img class="you-avatar" src="${esc(p.avatar || "assets/profile.jpg")}" alt="">
+    head.innerHTML = `<span class="you-avatar avatar-slot">${window.avatarHtml ? avatarHtml(p.avatar || "") : ""}</span>
       <div><div class="you-name">${esc(p.name || "Guest")}</div>
       <div class="you-handle">${esc(p.handle || "")} · ${esc(acctLabel)}</div>
       ${p.bio ? `<div class="you-bio">${esc(p.bio)}</div>` : ""}
@@ -81,7 +81,7 @@
           invoke("open_url", { url: "https://accounts.google.com/o/oauth2/revoke?token=" + encodeURIComponent(token) }).catch(() => {});
         }
         settings.account = null;
-        settings.profile = { ...DEFAULT_SETTINGS.profile, name: "", handle: "", avatar: "", bio: "" };
+        settings.profile = { name: "Guest", handle: "", avatar: "", bio: "" };
         saveSettings();
         renderYou();
         window.Auth?.showAuth(true);
@@ -91,23 +91,23 @@
 
     body.appendChild(section("App"));
     const appCard = card();
-    appCard.appendChild(row("⇅", "Import / Export list", "", () => openImportExport()));
+    appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row("ℹ", "About", "v0.3.1", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.4.1", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
     appRow.className = "you-row";
     appRow.style.cursor = "default";
-    appRow.innerHTML = `<span class="ico">◐</span><span class="lbl">Appearance</span>`;
+    appRow.innerHTML = `<span class="ico">${ICO.appearance}</span><span class="lbl">Appearance</span>`;
     const sel = document.createElement("select");
     sel.innerHTML = `<option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option>`;
     sel.value = settings.appearance;
     sel.onchange = () => { settings.appearance = sel.value; saveSettings(); applyAppearance(); };
     appRow.appendChild(sel);
     appCard.appendChild(appRow);
-    appCard.appendChild(row("⬆", "Check for Updates", "", async () => {
+    appCard.appendChild(row(ICO.upload, "Check for Updates", "", async () => {
       const u = await checkUpdates(false);
       if (u && (u.latestVersionCode || 0) > 8) showUpdateSheet(u);
       else if (u) toast("You're on the latest version.");
@@ -117,10 +117,10 @@
 
     body.appendChild(section("Preferences"));
     const prefCard = card();
-    prefCard.appendChild(row("▶", "Player settings", "", () => openPlayerSettings()));
+    prefCard.appendChild(row(ICO.play, "Player settings", "", () => openPlayerSettings()));
     prefCard.appendChild(row(ICO.bell, "Notification settings", "", () => openNotificationSettings()));
     prefCard.appendChild(row("CC", "Subtitle settings", "", () => openSubtitleSettings()));
-    prefCard.appendChild(row("⬇", "Download settings", "", () => openDownloadSettings()));
+    prefCard.appendChild(row(ICO.download, "Download settings", "", () => openDownloadSettings()));
     prefCard.appendChild(row(ICO.shield, "Content settings", settings.adult ? "Adult allowed" : "Family safe", () => openContentSettings()));
     prefCard.appendChild(toggleRow(ICO.activity, "Haptics", "Phone-only — no effect on desktop", () => settings.haptics, (v) => { settings.haptics = v; }));
     prefCard.appendChild(toggleRow(ICO.adult, "Adult (Ecchi)", "Include ecchi-genre results in search and browse", () => settings.adult, (v) => { settings.adult = v; }));
@@ -154,12 +154,12 @@
     openSubPage("Edit Profile", (body) => {
       const p = settings.profile;
       body.innerHTML = `<div class="sub-card">
-        <div class="you-head"><img class="you-avatar" id="epAvatar" src="${esc(p.avatar || "assets/profile.jpg")}" alt="">
+        <div class="you-head"><span class="you-avatar avatar-slot" id="epAvatar">${window.avatarHtml ? avatarHtml(p.avatar || "") : ""}</span>
         <button class="btn small" id="epAvatarBtn">Change photo</button></div>
         <label class="field"><span>Name</span><input id="epName" value="${esc(p.name)}"></label>
         <label class="field"><span>Handle</span><input id="epHandle" value="${esc(p.handle)}"></label>
         <label class="field"><span>Bio</span><textarea id="epBio" rows="3">${esc(p.bio || "")}</textarea></label>
-        <p>Your profile is stored only on this device. There is no account in v0.2.</p>
+        <p>Your profile is stored only on this device. There is no account in v0.4.1.</p>
         <button class="btn pill white" id="epSave">Save profile</button></div>`;
       body.querySelector("#epAvatarBtn").onclick = () => els.avatarInput.click();
       els.avatarInput.onchange = () => {
@@ -175,7 +175,7 @@
             c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
             c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
             const dataUrl = c.toDataURL("image/jpeg", 0.85);
-            body.querySelector("#epAvatar").src = dataUrl;
+            body.querySelector("#epAvatar").innerHTML = window.avatarHtml ? avatarHtml(dataUrl) : "";
             body.querySelector("#epAvatar").dataset.newAvatar = dataUrl;
           };
           img.src = r.result;
@@ -209,7 +209,7 @@
             <ul><li>Unmapped anime fields will be skipped automatically.</li>
             <li>This process safely syncs in the background but may take a moment.</li></ul>
             <label class="field"><span>AniList username</span><input id="ieUser" placeholder="e.g. VertexShihab"></label>
-            <div class="set-row"><div><div class="s-lbl">Clean import</div><div class="s-sub">Delete your existing anime list before import, otherwise items will merge seamlessly.</div></div>
+            <div class="set-row"><div><div class="s-lbl">Clean import</div><div class="s-sub">Delete your existing anime list before import, otherwise items will merge with your existing list.</div></div>
             <label class="switch"><input type="checkbox" id="ieClean"><span class="sl"></span></label></div>
             <div class="field"><span>Status filter</span><div class="chip-row wrap" id="ieStatuses"></div></div>
             <button class="btn pill white" id="ieImportBtn">Import List</button>
@@ -245,13 +245,13 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.3.1", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation Desktop", version: "0.4.1", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
           wrap.querySelector("#ieExpMsg").textContent = "Saved to " + (res.path || res);
         } catch (e) {
-          wrap.querySelector("#ieExpMsg").textContent = "Export failed: " + e;
+          wrap.querySelector("#ieExpMsg").textContent = "Export failed. Try again.";
         }
       };
       wrap.querySelector("#ieImportBtn").onclick = async () => {
@@ -265,7 +265,7 @@
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify({ query: `query ($userName: String) { MediaListCollection(userName: $userName, type: ANIME) { lists { name entries { media { id idMal title { userPreferred romaji english } coverImage { large } format status averageScore } status progress } } } }`, variables: { userName: user } }),
           });
-          if (!res.ok) throw new Error(`AniList returned HTTP ${res.status} — on this network AniList may be blocked; try on your PC.`);
+          if (!res.ok) throw new Error("AniList unreachable");
           const json = await res.json();
           const lists = json?.data?.MediaListCollection?.lists || [];
           const map = { CURRENT: "Watching", PLANNING: "Plan to watch", COMPLETED: "Completed", PAUSED: "On hold", DROPPED: "Dropped", REPEATING: "Rewatching" };
@@ -284,7 +284,7 @@
           msg.textContent = `Imported ${added} entries${skipped ? ` (${skipped} skipped)` : ""}.`;
           toast("Import finished");
         } catch (e) {
-          msg.textContent = "Import failed: " + e.message;
+          msg.textContent = "Import failed. AniList may be unreachable on this network — try on your PC.";
         }
       };
     });
@@ -320,7 +320,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.3.1", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation Desktop", version: "0.4.1", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -332,7 +332,7 @@
           wrap.querySelector("#bkMsg").textContent = "Saved to " + (res.path || res);
           toast("Backup saved");
         } catch (e) {
-          wrap.querySelector("#bkMsg").textContent = "Backup failed: " + e;
+          wrap.querySelector("#bkMsg").textContent = "Backup failed. Try again.";
         }
       };
       wrap.querySelector("#bkLocalBtn").onclick = () => {
@@ -354,7 +354,7 @@
               wrap.querySelector("#bkRestoreMsg").textContent = "Restore complete.";
               toast("Backup restored");
             } catch (e) {
-              wrap.querySelector("#bkRestoreMsg").textContent = "Could not read that backup file: " + e;
+              wrap.querySelector("#bkRestoreMsg").textContent = "Could not read that backup file.";
             }
           };
           r.readAsText(f);
@@ -397,19 +397,19 @@
       const wrap = document.createElement("div");
       wrap.innerHTML = `
         <div class="sub-card">
-          <div class="about-logo"><span class="logo-mark">A</span><span class="name">AniStation</span></div>
+          <div class="about-logo"><img class="logo-img-lg" src="assets/icon.png" alt=""><span class="name">AniStation</span></div>
           <p>Built to feel like home with a YouTube-like player, familiar UI, smooth watching, and clean local and optional cloud tracking.</p>
           <p class="muted small">Developer: Couldn't load dev profile.</p>
           <div class="info-card" id="aboutSite"><div class="ic">${ICO.globe}</div><div><div class="t">anistation.top</div><div class="s">The only official website to download AniStation.</div></div></div>
           <div class="info-card" id="aboutDiscord"><div class="ic">${ICO.chat}</div><div><div class="t">AniStation Discord</div><div class="s">Join our Discord server for app updates.</div></div></div>
         </div>
         <div class="sub-card"><h3>Made for anime nights</h3>
-          <div class="info-card" style="cursor:default"><div class="ic">▶</div><div><div class="t">Familiar anime player</div><div class="s">YouTube-like controls with smooth gestures, mini-player and more.</div></div></div>
-          <div class="info-card" style="cursor:default"><div class="ic">✓</div><div><div class="t">Watch tracking</div><div class="s">Continue watching, lists, and progress stay on your device, and can sync if you sign in.</div></div></div>
+          <div class="info-card" style="cursor:default"><div class="ic">${ICO.play}</div><div><div class="t">Familiar anime player</div><div class="s">YouTube-like controls with smooth gestures, mini-player and more.</div></div></div>
+          <div class="info-card" style="cursor:default"><div class="ic">${ICO.check}</div><div><div class="t">Watch tracking</div><div class="s">Continue watching, lists, and progress stay on your device, and can sync if you sign in.</div></div></div>
           <div class="info-card" style="cursor:default"><div class="ic">${ICO.link}</div><div><div class="t">Connected apps</div><div class="s">Connect AniList or MyAnimeList for automatic sync, or import and export lists locally.</div></div></div>
         </div>
         <div class="sub-card"><h3>App info</h3>
-          <p>App version 0.3.1</p>
+          <p>App version 0.4.1</p>
           <div class="info-card" id="aboutPrivacy"><div class="ic">${ICO.lock}</div><div><div class="t">Privacy policy</div><div class="s">See how app data is handled.</div></div></div>
           <div class="info-card" id="aboutTerms"><div class="ic">${ICO.file}</div><div><div class="t">Terms of use</div><div class="s">Read the terms for using AniStation.</div></div></div>
         </div>
@@ -458,29 +458,23 @@
       const wrap = document.createElement("div");
       wrap.innerHTML = `
         <div class="sub-card"><h3>Report a bug</h3>
-          <p>Describe what went wrong. The report is composed on your device — send it by mail or copy the text. There is no bug-report backend in v0.2.</p>
+          <p>Describe what went wrong. The report is composed on your device — send it by mail. There is no bug-report backend in v0.2.</p>
           <label class="field"><span>Title</span><input id="bugTitle" placeholder="e.g. Player freezes on episode 3"></label>
           <label class="field"><span>What happened?</span><textarea id="bugDesc" rows="6" placeholder="Steps to reproduce, what you expected, what happened instead…"></textarea></label>
           <button class="btn pill white" id="bugSend">Send by email</button>
-          <button class="btn pill" id="bugCopy">Copy report text</button>
           <p id="bugMsg" class="muted small"></p></div>`;
       body.appendChild(wrap);
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation Desktop v0.3.1 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.3.1 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
-      };
-      wrap.querySelector("#bugCopy").onclick = () => {
-        const text = compose();
-        if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => { wrap.querySelector("#bugMsg").textContent = "Report copied to clipboard."; }).catch(() => { wrap.querySelector("#bugMsg").textContent = text; });
-        else wrap.querySelector("#bugMsg").textContent = text;
+        return `AniStation Desktop v0.4.1 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.4.1 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();
         const title = wrap.querySelector("#bugTitle").value.trim() || "Bug report";
         invoke("open_url", { url: `mailto:?subject=${encodeURIComponent("[AniStation Desktop] " + title)}&body=${encodeURIComponent(text)}` })
           .then(() => { wrap.querySelector("#bugMsg").textContent = "Opened your mail app with the report."; })
-          .catch(() => { wrap.querySelector("#bugMsg").textContent = "Could not open a mail app — use Copy report text instead."; });
+          .catch(() => { wrap.querySelector("#bugMsg").textContent = "Could not open a mail app."; });
       };
     });
   }
@@ -717,7 +711,7 @@
         try {
           const d = await invoke("get_download_dir");
           wrap.querySelector("#dlLoc").textContent = d.dir || d || "";
-        } catch (e) { wrap.querySelector("#dlLoc").textContent = "Could not read location: " + e; }
+        } catch (e) { wrap.querySelector("#dlLoc").textContent = "Could not read location."; }
       };
       loadDir();
       wrap.querySelector("#dlChange").onclick = async () => {
@@ -729,7 +723,7 @@
           wrap.querySelector("#dlLoc").textContent = d.dir || d;
           toast("Download location changed");
           loadStorage();
-        } catch (e) { toast("Could not change location: " + e); }
+        } catch (e) { toast("Could not change location."); }
       };
       const loadStorage = async () => {
         try {
@@ -741,7 +735,7 @@
           wrap.querySelector("#segUsed").style.width = usedPct + "%";
           wrap.querySelector("#segFree").style.width = freePct + "%";
         } catch (e) {
-          wrap.querySelector("#dlStorage").textContent = "Could not read disk usage: " + e;
+          wrap.querySelector("#dlStorage").textContent = "Could not read disk usage.";
         }
       };
       loadStorage();

@@ -5,22 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AniStation Desktop</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="player.css">
 <script src="vendor/hls.min.js"></script>
 </head>
 <body>
 <!-- Frameless window (v0.3.0): the app draws its own titlebar, Spotify-style.
      The title area is the drag region; the buttons are not draggable. -->
 <header id="titlebar" data-tauri-drag-region>
-  <button id="menuBtn" class="tb-btn" title="Menu" aria-label="Menu">☰</button>
-  <button id="backBtn" class="tb-btn" title="Back (Alt+Left)" aria-label="Back">‹</button>
-  <button id="fwdBtn" class="tb-btn" title="Forward" aria-label="Forward">›</button>
-  <button id="refreshBtn" class="tb-btn" title="Refresh (Ctrl+R)" aria-label="Refresh">↻</button>
-  <div class="tb-search side-search">
-    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off">
+  <button id="menuBtn" class="tb-btn" data-tauri-drag-region="false" title="Menu" aria-label="Menu"><span data-ico="menu"></span></button>
+  <button id="backBtn" class="tb-btn" data-tauri-drag-region="false" title="Back (Alt+Left)" aria-label="Back"><span data-ico="chevronLeft"></span></button>
+  <button id="fwdBtn" class="tb-btn" data-tauri-drag-region="false" title="Forward" aria-label="Forward"><span data-ico="chevronRight"></span></button>
+  <button id="refreshBtn" class="tb-btn" data-tauri-drag-region="false" title="Refresh (Ctrl+R)" aria-label="Refresh"><span data-ico="refresh"></span></button>
+  <div class="tb-search side-search" data-tauri-drag-region="false">
+    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off" aria-label="Search anime">
     <div id="suggestBox" class="suggest hidden"></div>
   </div>
-  <div class="tb-right">
-    <button id="tbAvatarBtn" class="tb-avatar" title="Your profile" aria-label="Your profile"><img id="tbAvatar" src="assets/profile.jpg" alt=""></button>
+  <div class="tb-right" data-tauri-drag-region="false">
+    <button id="tbAvatarBtn" class="tb-avatar" title="Your profile" aria-label="Your profile"><span id="tbAvatar"></span></button>
     <div class="tb-win">
       <button id="winMin" class="win-btn" title="Minimize" aria-label="Minimize"></button>
       <button id="winMax" class="win-btn" title="Maximize" aria-label="Maximize"></button>
@@ -29,26 +30,26 @@
   </div>
 </header>
 
-<!-- Splash: black screen, white "A" logo while the app boots -->
-<div id="splash"><div class="splash-logo">A</div><div class="splash-name">AniStation</div></div>
+<!-- Splash: black screen, real APK icon while the app boots -->
+<div id="splash"><img class="splash-logo" src="assets/icon.png" alt=""><div class="splash-name">AniStation</div></div>
 
 <div id="shell" class="hidden">
   <aside id="sidebar">
     <div class="side-logo" id="brand"><img class="logo-img" src="assets/icon.png" alt=""><span class="logo-word">AniStation</span></div>
     <nav id="sideNav">
-      <button class="side-nav-btn active" data-nav="home"><span class="nav-ico">⌂</span><span class="nav-lbl">Home</span></button>
-      <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico">▦</span><span class="nav-lbl">Schedule</span></button>
-      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span><span class="nav-lbl">My List</span></button>
-      <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico">↓</span><span class="nav-lbl">Downloads</span></button>
-      <button class="side-nav-btn" data-nav="you"><span class="nav-ico">◉</span><span class="nav-lbl">You</span></button>
+      <button class="side-nav-btn active" data-nav="home"><span class="nav-ico" data-ico="home"></span><span class="nav-lbl">Home</span></button>
+      <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico" data-ico="schedule"></span><span class="nav-lbl">Schedule</span></button>
+      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico" data-ico="heart"></span><span class="nav-lbl">My List</span></button>
+      <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico" data-ico="download"></span><span class="nav-lbl">Downloads</span></button>
+      <button class="side-nav-btn" data-nav="you"><span class="nav-ico" data-ico="user"></span><span class="nav-lbl">You</span></button>
     </nav>
     <div class="side-sec" id="sidePlaylists">
       <div class="side-sec-title">My Lists</div>
       <div id="sidePlRows"></div>
     </div>
     <div class="side-foot">
-      <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico">⚙</span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation Desktop v0.3.1</div>
+      <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
+      <div class="side-version">AniStation Desktop v0.4.1</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -85,7 +86,7 @@
       <div id="searchLoading" class="loading-mascot hidden"></div>
       <div id="searchError" class="error hidden"></div>
       <div class="cards grid" id="cardsSearch"></div>
-      <div class="pager"><button id="prevPage">← Prev</button><span id="pageInfo"></span><button id="nextPage">Next →</button></div>
+      <div class="pager"><button id="prevPage"><span data-ico="chevronLeft"></span> Prev</button><span id="pageInfo"></span><button id="nextPage">Next <span data-ico="chevronRight"></span></button></div>
     </section>
 
     <!-- SCHEDULE -->
@@ -111,18 +112,18 @@
             <div id="dMeta" class="meta"></div>
             <div id="dSubMeta" class="meta small"></div>
             <div class="details-actions">
-              <button id="dWatch" class="btn pill white">▶ Watch</button>
+              <button id="dWatch" class="btn pill white"><span data-ico="play"></span> Watch</button>
               <button id="dMyList" class="btn pill white">Add to list</button>
-              <button id="dBulkDl" class="btn pill">⬇ Download</button>
-              <button id="dLike" class="btn pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg> <span id="dLikeN">0</span></button>
-              <button id="dDislike" class="btn pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg> <span id="dDislikeN">0</span></button>
+              <button id="dBulkDl" class="btn pill"><span data-ico="download"></span> Download</button>
+              <button id="dLike" class="btn pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg> <span id="dLikeN">0</span></button>
+              <button id="dDislike" class="btn pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg> <span id="dDislikeN">0</span></button>
               <button id="dAudioPill" class="btn pill">Audio</button>
               <button id="dServerPill" class="btn pill">Server</button>
             </div>
             <div id="dNextAiring" class="airing"></div>
           </div>
         </div>
-        <div id="dDescWrap"><p id="dDesc"></p><button id="dDescMore" class="link-btn hidden">…more</button></div>
+        <div id="dDescWrap"><p id="dDesc"></p><button id="dDescMore" class="link-btn hidden">Show more</button></div>
         <div id="dGenres" class="genres"></div>
         <div class="details-tabs">
           <button id="tabEpisodes" class="tab active">Episodes</button>
@@ -130,7 +131,7 @@
           <button id="tabMoreLike" class="tab">More like this</button>
         </div>
         <div id="tabBodyEpisodes" class="tab-body">
-          <div class="ep-head"><span class="ep-toggle"><button id="epSub" class="chip active">Sub</button><button id="epDub" class="chip">Dub</button></span><span id="bulkBox" class="bulk-box hidden"><label>Ep <input id="bulkFrom" type="number" min="1" value="1"></label>–<label>Ep <input id="bulkTo" type="number" min="1" value="1"></label><button id="bulkStart" class="btn small">Download range</button><button id="bulkCancel" class="btn small">✕</button></span></div>
+          <div class="ep-head"><span class="ep-toggle"><button id="epSub" class="chip active">Sub</button><button id="epDub" class="chip">Dub</button></span><span id="bulkBox" class="bulk-box hidden"><label>Ep <input id="bulkFrom" type="number" min="1" value="1"></label>–<label>Ep <input id="bulkTo" type="number" min="1" value="1"></label><button id="bulkStart" class="btn small">Download range</button><button id="bulkCancel" class="btn small" aria-label="Cancel"><span data-ico="x"></span></button></span></div>
           <div id="epList" class="ep-list"></div>
         </div>
         <div id="tabBodyWatchOrder" class="tab-body hidden"><div class="cards grid" id="cardsWatchOrder"></div><p id="woEmpty" class="muted hidden">No watch order for this anime.</p></div>
@@ -180,7 +181,7 @@
 
     <!-- GENERIC SUB-PAGE (You > …) -->
     <section id="view-sub" class="view hidden">
-      <div class="sub-head"><button id="subBack" class="btn small">← Back</button><h2 id="subTitle"></h2></div>
+      <div class="sub-head"><button id="subBack" class="btn small"><span data-ico="chevronLeft"></span> Back</button><h2 id="subTitle"></h2></div>
       <div id="subBody"></div>
     </section>
   </main>
@@ -200,14 +201,14 @@
 
 <!-- Mini-player: the live playerWrap is re-parented here while browsing -->
 <div id="miniPlayer" class="hidden">
-  <div class="mini-bar"><span id="miniTitle"></span><button id="miniClose" class="icon-btn">✕</button></div>
+  <div class="mini-bar"><span id="miniTitle"></span><button id="miniClose" class="icon-btn" aria-label="Close mini player"><span data-ico="x"></span></button></div>
   <div id="miniSlot"></div>
 </div>
 
 <!-- Update sheet -->
 <div id="updateSheet" class="sheet-backdrop hidden">
   <div class="sheet">
-    <div class="sheet-logo"><span class="logo-mark">A</span></div>
+    <div class="sheet-logo"><img class="logo-img-lg" src="assets/icon.png" alt=""></div>
     <h3>Update Available</h3>
     <p>A newer version of AniStation is available. Update now for the best experience.</p>
     <div class="sheet-notes"><div class="sheet-notes-head">What's new? <span id="updVersion"></span></div><ul id="updNotes"></ul><div id="updMore" class="muted small hidden"></div></div>
@@ -232,11 +233,11 @@
 <!-- Auth screen (Route$Auth): shown on first launch and from You > Sign in -->
 <div id="authScreen" class="hidden">
   <div class="auth-card">
-    <div class="sheet-logo"><span class="logo-mark">A</span></div>
+    <div class="sheet-logo"><img class="logo-img-lg" src="assets/icon.png" alt=""></div>
     <div class="auth-name">AniStation</div>
     <p class="auth-tag">Your anime, your list, your nights.</p>
     <div id="authMain">
-      <button id="authGoogle" class="btn pill white block auth-btn"><span class="g-mark">G</span> Sign in with Google</button>
+      <button id="authGoogle" class="btn pill white block auth-btn"><span class="g-mark" data-ico="google"></span> Sign in with Google</button>
       <button id="authCreate" class="btn pill block auth-btn">Create account</button>
       <button id="authGuest" class="link-btn auth-guest">Continue as guest</button>
       <p class="muted small auth-note">Accounts are stored on this device. Google sign-in opens your browser; the desktop app cannot finish the server part of Google sign-in on its own — if it can't complete, your local account is ready instead.</p>
@@ -245,10 +246,10 @@
       <label class="field"><span>Display name</span><input id="acName" placeholder="e.g. Shihab"></label>
       <label class="field"><span>Username / handle</span><input id="acHandle" placeholder="e.g. @VertexShihab"></label>
       <label class="field"><span>Bio</span><textarea id="acBio" rows="3" placeholder="A line about you…"></textarea></label>
-      <div class="you-head"><img class="you-avatar" id="acAvatar" src="assets/profile.jpg" alt="">
+      <div class="you-head"><span class="you-avatar avatar-slot" id="acAvatar"></span>
       <button class="btn small" id="acAvatarBtn">Choose photo</button></div>
       <button class="btn pill white block" id="acSave">Create my account</button>
-      <button class="link-btn auth-guest" id="acBack">← Back</button>
+      <button class="link-btn auth-guest" id="acBack"><span data-ico="chevronLeft"></span> Back</button>
       <p id="acMsg" class="muted small"></p>
     </div>
     <div id="authGoogleWait" class="hidden">
@@ -262,7 +263,7 @@
       <button class="btn pill white block" id="authFailCreate">Create a local account instead</button>
       <button class="btn pill block" id="authFailGuest">Continue as guest</button>
     </div>
-    <button id="authClose" class="link-btn auth-guest hidden">✕ Close</button>
+    <button id="authClose" class="link-btn auth-guest hidden"><span data-ico="x"></span> Close</button>
   </div>
 </div>
 
