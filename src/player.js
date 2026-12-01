@@ -1,13 +1,20 @@
-/* AniStation Desktop v0.2.1 — player.
+/* AniStation Desktop v0.3.1 — player.
  * AniFam's layout (top bar, centre controls, red seek bar, settings
- * bottom sheet, idle auto-hide, keyboard + hold fast-forward) restyled
- * to AniStation (black, white pills, red seek fill). The player lives
- * inline at the top of the Details page; the mini-player toggle moves
- * the SAME <video> element into a floating corner player so playback
- * continues while browsing. Playback still goes through the Rust
- * loopback HLS proxy (see api.rs / hls.rs) — this file only drives it.
- * Prefs persist globally AND per anime (server, audio, subtitle,
- * volume, speed) in settings.perAnime. */
+ * sheet, idle auto-hide, keyboard + hold fast-forward) restyled to
+ * AniStation (black, white pills, red seek fill). v0.3.1: the player is
+ * a REAL full-window surface — opaque black, fills the whole window,
+ * no app visible behind it (the v0.3.1 popup showed the dimmed app
+ * around an inset card). F is true fullscreen (only the player, no
+ * chrome at all); Esc exits fullscreen, then closes the player. The
+ * settings sheet is a CENTERED popup card (Download All sheet style),
+ * not a bottom sheet. VLC-style features: M mute, B sub/dub toggle,
+ * F fullscreen, A cycles aspect ratio (16:10 default, then 16:9, 4:3,
+ * 21:9, 1:1, 5:4). The mini-player toggle moves the SAME <video>
+ * element into a floating corner player so playback continues while
+ * browsing. Playback still goes through the Rust loopback HLS proxy
+ * (see api.rs / hls.rs) — this file only drives it. Prefs persist
+ * globally AND per anime (server, audio, subtitle, volume, speed,
+ * aspect ratio) in settings.perAnime. */
 (function () {
   const IDLE_MS = 3000;
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -21,7 +28,8 @@
     <div id="playerError" class="player-overlay error hidden"><div><div id="playerErrorMsg"></div><button id="playerRetry" class="btn pill white" style="margin-top:14px">Retry</button></div></div>
     <div class="p-chrome p-top">
       <button id="btnBack" class="p-btn" title="Back">‹</button>
-      <span class="p-title" id="pTitle"></span>
+      <img class="p-logo" src="assets/icon.png" alt="" aria-hidden="true">
+      <div class="p-title-block"><div class="p-title" id="pTitle"></div><div class="p-sub" id="pSub"></div></div>
       <button id="btnMini" class="p-btn" title="Mini player">▣</button>
       <button id="btnCC" class="p-btn" title="Subtitles">CC</button>
       <button id="btnGear" class="p-btn" title="Settings">⚙</button>
@@ -49,18 +57,28 @@
         <span class="spacer"></span>
         <button id="btnDl" class="p-btn" title="Download episode">⬇</button>
         <button id="btnPip" class="p-btn" title="Picture in picture">⧉</button>
+        <button id="btnAspect" class="p-btn p-aspect" title="Aspect ratio (A)">16:10</button>
         <button id="btnFull" class="p-btn" title="Fullscreen">⛶</button>
       </div>
     </div>
+    <div id="pSheetBackdrop" class="p-sheet-backdrop hidden"></div>
     <div id="pSheet" class="p-sheet hidden">
-      <div class="drag"></div><h4>Settings</h4><div id="sheetBody"></div>
+      <div class="p-sheet-head"><h4>Settings</h4><button id="sheetClose" class="sheet-x" title="Close" aria-label="Close settings">✕</button></div>
+      <div id="sheetBody"></div>
     </div>`;
   const video = wrap.querySelector("#video");
   const q = (s) => wrap.querySelector(s);
 
+  const ASPECTS = ["16:10", "16:9", "4:3", "21:9", "1:1", "5:4"];
   let ctx = null;            // {details, episode, type}
   let servers = null;
   let sourcesData = null;
+  // Prefetch cache: details.js warms servers+sources for episode 1 while
+  // the user reads the details page, so Watch starts fast. The sources
+  // token lives 240s — entries older than 200s are ignored.
+  let prefetchCache = null;  // {key, at, servers, sources, provider}
+  // Diagnostics: time-to-first-frame, for the slow-start work (v0.3.0).
+  let diag = { tOpen: 0, tManifest: 0, tFirstFrame: 0, provider: null };
   let hls = null;
   let gen = 0;
   let skipState = { intro: null, outro: null };
@@ -79,6 +97,13 @@
   let holdTimer = 0, holding = false, downAt = 0;
   let clickTimer = 0;
   let lastSaved = 0;
+  let fsOn = false; // our own fullscreen state. Toggle-authoritative:
+  // this VM's WebKitGTK consumes the F key in fullscreen (the page
+  // never sees its keydown OR keyup — proven by instrumentation), so
+  // the browser itself exits fullscreen on F; the toggle must branch
+  // on this flag, never on document.fullscreenElement, which can read
+  // null while fullscreen is active. The fullscreenchange event keeps
+  // it in sync (entry fs=true, exit fs=false — both observed).
 
   function perAnime() {
     if (!ctx) return {};
@@ -121,16 +146,45 @@
   wrap.addEventListener("click", (e) => { if (e.target !== video) wake(); });
 
   /* ---------- open / close ---------- */
+  /* Full-window mode (v0.3.1): the player is a dedicated opaque surface
+   * filling the whole window. The wrap is moved into #playerPopupCard on
+   * open and back to the details slot on close; the SAME video element
+   * keeps playing. There is no backdrop — nothing of the app shows
+   * behind the player. */
+  function paintTitle() {
+    if (!ctx) return;
+    q("#pTitle").textContent = titleOf(ctx.details);
+    q("#pSub").textContent = ctx.offline
+      ? `Episode ${ctx.episode} · Downloaded`
+      : `Episode ${ctx.episode} · ${ctx.type === "sub" ? "Subtitled" : "Dubbed"}${currentProvider ? " · " + currentProvider : ""}`;
+  }
+  function openPopup() {
+    els.playerPopupCard.appendChild(wrap);
+    els.playerPopup.classList.remove("hidden");
+    applyAspect();
+    if (window.updateBackBtn) updateBackBtn();
+  }
+  function isPopupOpen() {
+    return !els.playerPopup.classList.contains("hidden");
+  }
+  function closePopup() {
+    stop();
+    els.playerPopup.classList.add("hidden");
+    els.playerSlot.appendChild(wrap);
+    if (window.updateBackBtn) updateBackBtn();
+    if (window.Details) Details.showDetails();
+  }
   function open(c) {
     const switched = ctx && (ctx.details.anilistId !== c.details.anilistId || ctx.episode !== c.episode);
     if (switched) saveProgress(true);
     gen++;
     const g = gen;
     ctx = { ...c };
+    diag = { tOpen: performance.now(), tManifest: 0, tFirstFrame: 0, provider: null };
     if (miniMode) exitMini();
-    // move the player back into the details slot
-    els.playerSlot.appendChild(wrap);
-    q("#pTitle").textContent = `${titleOf(ctx.details)} — Episode ${ctx.episode} (${ctx.type})`;
+    openPopup();
+    currentProvider = null;
+    paintTitle();
     q("#playerError").classList.add("hidden");
     q("#skipBox").classList.add("hidden");
     closeSheet();
@@ -145,13 +199,34 @@
     subTracks = [];
     subIndex = -1;
     video.querySelectorAll("track").forEach((t) => t.remove());
-    // servers
+    // Prefetched servers/sources (details page warmed them) — use them
+    // when fresh, otherwise fetch normally.
+    const key = `${ctx.details.anilistId}-${ctx.episode}-${ctx.type}`;
+    if (prefetchCache && prefetchCache.key === key && Date.now() - prefetchCache.at < 200000) {
+      servers = prefetchCache.servers;
+      if (prefetchCache.sources && prefetchCache.provider) {
+        sourcesData = prefetchCache.sources;
+        currentProvider = prefetchCache.provider;
+        perAnime().server = currentProvider; savePerAnime();
+        loadSourcesIntoPlayer(prefetchCache.sources, g);
+        wake(true);
+        return;
+      }
+      tryServersInOrder(g);
+      wake(true);
+      return;
+    }
     invoke("api_servers", { anilistId: ctx.details.anilistId, malId: ctx.details.malId || 0, episode: ctx.episode })
       .then((s) => { if (g === gen) { servers = s; tryServersInOrder(g); } })
       .catch((e) => { if (g === gen) showError("Could not load servers: " + e); });
     wake(true);
   }
   function stop() {
+    // Leaving fullscreen first: hiding the popup while the wrap is the
+    // fullscreen element would strand the window in a black fullscreen.
+    // Uses fsOn, not document.fullscreenElement (WebKitGTK quirk, see
+    // toggleFullscreen).
+    if (fsOn) { fsOn = false; document.exitFullscreen(); }
     gen++;
     saveProgress(true);
     ctx = null;
@@ -164,6 +239,7 @@
     clearTimeout(idleTimer);
     wrap.classList.remove("idle");
     if (miniMode) exitMini();
+    els.playerPopup.classList.add("hidden");
   }
   function saveProgress(force) {
     if (!ctx || !isFinite(video.currentTime)) return;
@@ -248,6 +324,7 @@
   async function loadSourcesIntoPlayer(data, g) {
     const master = data.sources?.[0]?.url;
     if (!master) { showError("No stream URL returned for this episode."); return; }
+    paintTitle(); // provider is known by now — show it in the subtitle line
     skipState = { intro: data.skips?.intro || null, outro: data.skips?.outro || null };
     await ensureProxyBase();
     hideError();
@@ -256,9 +333,13 @@
     const resumeAt = getProgress(ctx.details.anilistId, ctx.episode);
     if (window.Hls && Hls.isSupported()) {
       if (hls) { try { hls.destroy(); } catch { /* ignore */ } }
-      hls = new Hls({ maxBufferLength: 60 });
+      // startFragPrefetch: fetch the first fragment while the manifest
+      // is still parsing — shaves the first-frame wait (v0.3.0).
+      hls = new Hls({ maxBufferLength: 60, startFragPrefetch: true });
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (g !== gen) return;
+        diag.tManifest = performance.now();
+        diag.provider = currentProvider;
         showLoading(false);
         paintMarks();
         renderSubtitleTracks(data.tracks || []);
@@ -443,6 +524,59 @@
   function paintMute() {
     q("#btnMute").innerHTML = video.muted || video.volume === 0 ? ICO.mute : ICO.volume;
   }
+  /* Aspect ratio (v0.3.0, VLC-style): real video sizing — the wrap's
+   * aspect-ratio box changes and the video letterboxes inside it. */
+  function applyAspect() {
+    const r = settings.aspectRatio || "16:10";
+    wrap.dataset.aspect = r;
+    q("#btnAspect").textContent = r;
+  }
+  function cycleAspect() {
+    const cur = settings.aspectRatio || "16:10";
+    const next = ASPECTS[(ASPECTS.indexOf(cur) + 1) % ASPECTS.length];
+    settings.aspectRatio = next;
+    saveSettings();
+    applyAspect();
+    pToast(`Aspect ratio ${next}`);
+    if (sheetOpen) renderSheet();
+  }
+  /* Sub/dub toggle (v0.3.0, B key): flip the audio type and reload the
+   * episode from the servers list for the other type. */
+  function toggleSubDub() {
+    if (!ctx || !window.Details) return;
+    const other = ctx.type === "sub" ? "dub" : "sub";
+    const counts = Details.epCounts();
+    if (!counts[other]) { pToast(`No ${other} episodes for this anime.`); return; }
+    ctx = { ...ctx, type: other };
+    paintTitle();
+    pToast(other === "sub" ? "Subtitled" : "Dubbed");
+    const g = ++gen;
+    showLoading(true);
+    invoke("api_servers", { anilistId: ctx.details.anilistId, malId: ctx.details.malId || 0, episode: ctx.episode })
+      .then((sv) => { if (g === gen) { servers = sv; tryServersInOrder(g); } })
+      .catch((e) => { if (g === gen) showError("Could not load servers: " + e); });
+  }
+  /* Prefetch (v0.3.0): warm servers + the preferred server's sources in
+   * the background; open() consumes the cache when it matches. */
+  function prefetch(details, episode, type) {
+    const key = `${details.anilistId}-${episode}-${type}`;
+    const at = Date.now();
+    invoke("api_servers", { anilistId: details.anilistId, malId: details.malId || 0, episode })
+      .then((sv) => {
+        const list = (sv && sv[type]) || [];
+        const def = list.find((x) => x.default) || list[0];
+        if (!def) { prefetchCache = { key, at, servers: sv, sources: null, provider: null }; return; }
+        return invoke("api_sources", {
+          anilistId: details.anilistId, malId: details.malId || 0,
+          episode, type, provider: def.id,
+        }).then((data) => {
+          prefetchCache = { key, at, servers: sv, sources: data, provider: def.id };
+        }).catch(() => {
+          prefetchCache = { key, at, servers: sv, sources: null, provider: null };
+        });
+      })
+      .catch(() => { /* prefetch is best-effort; open() falls back */ });
+  }
   function nudge(delta) {
     video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta));
     flash(delta > 0 ? "r" : "l", delta > 0 ? `+${delta}s` : `${delta}s`);
@@ -464,9 +598,26 @@
     pToast(`${Math.round(video.volume * 100)}%`);
   }
   function toggleFullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else wrap.requestFullscreen?.();
+    // TRUE fullscreen (v0.3.1): only the player, no app chrome at all.
+    // F again (or Esc, or the button) returns to the previous state.
+    // Branches on our own fsOn flag, NOT document.fullscreenElement
+    // (see above). Note: in this WebKitGTK the browser exits fullscreen
+    // on F by itself, so this exit branch mainly serves the button.
+    if (fsOn) { fsOn = false; document.exitFullscreen(); }
+    else { fsOn = true; wrap.requestFullscreen?.(); }
   }
+  // Keep the fullscreen button in step with the real state. No
+  // "Press Esc again" hint here: the exit event cannot tell an
+  // F-exit from an Esc-exit in this WebKitGTK (F never reaches the
+  // page), so the hint fired wrongly after every F-exit. The Esc flow
+  // itself still works — Esc exits fullscreen, Esc again closes the
+  // player — and the fullscreen exit is visible feedback on its own.
+  document.addEventListener("fullscreenchange", () => {
+    const fs = !!document.fullscreenElement;
+    fsOn = fs;
+    q("#btnFull").classList.toggle("fs-on", fs);
+    q("#btnFull").title = fs ? "Exit fullscreen (F)" : "Fullscreen (F)";
+  });
   q("#btnPlay").onclick = togglePlay;
   q("#btnPlay2").onclick = togglePlay;
   q("#btnPrevEp").onclick = () => playEpisodeDelta(-1);
@@ -509,14 +660,21 @@
   backBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); goBack(); });
   backBtn.onclick = () => goBack();
   function goBack() {
-    stop();
-    if (window.Details) Details.showDetails();
+    if (isPopupOpen()) closePopup();
+    else { stop(); if (window.Details) Details.showDetails(); }
   }
+  q("#btnAspect").onclick = () => cycleAspect();
   q("#btnMini").onclick = () => (miniMode ? exitMini() : enterMini());
   els.miniClose.onclick = () => { stop(); if (window.Details) Details.showDetails(); };
 
   /* video events */
   video.addEventListener("play", () => { paintPlay(); wake(); });
+  video.addEventListener("playing", () => {
+    if (diag.tOpen && !diag.tFirstFrame) {
+      diag.tFirstFrame = performance.now();
+      if (sheetOpen) renderSheet();
+    }
+  });
   video.addEventListener("pause", () => { paintPlay(); wake(true); saveProgress(true); });
   video.addEventListener("waiting", () => showLoading(true));
   video.addEventListener("playing", () => showLoading(false));
@@ -593,14 +751,16 @@
       case "ArrowUp": e.preventDefault(); volumeBy(0.05); break;
       case "ArrowDown": e.preventDefault(); volumeBy(-0.05); break;
       case "KeyM": video.muted = !video.muted; paintMute(); break;
+      case "KeyB": toggleSubDub(); break;
+      case "KeyA": cycleAspect(); break;
       case "KeyF": toggleFullscreen(); break;
       case "KeyN": playEpisodeDelta(1); break;
       case "KeyP": playEpisodeDelta(-1); break;
       case "KeyC": cycleSubtitle(); break;
       case "Escape":
         if (sheetOpen) closeSheet();
-        else if (!document.fullscreenElement) goBack();
-        break;
+        else if (!fsOn) goBack(); // in fullscreen the browser exits it;
+        break;                    // (fsOn, not fullscreenElement — quirk)
     }
   });
 
@@ -621,18 +781,26 @@
     els.miniTitle.textContent = `${titleOf(ctx.details)} — Ep ${ctx.episode}`;
     els.miniSlot.appendChild(wrap);
     els.miniPlayer.classList.remove("hidden");
+    els.playerPopup.classList.add("hidden");
     if (window.Details) Details.showDetails();
     wake(true);
   }
   function exitMini() {
     miniMode = false;
     els.miniPlayer.classList.add("hidden");
-    els.playerSlot.appendChild(wrap);
+    if (ctx) { // back to the popup, not the details slot
+      els.playerPopupCard.appendChild(wrap);
+      els.playerPopup.classList.remove("hidden");
+      applyAspect();
+    } else {
+      els.playerSlot.appendChild(wrap);
+    }
   }
 
-  /* ---------- settings sheet ---------- */
+  /* ---------- settings sheet (v0.3.1: CENTERED popup, Download All style) ---------- */
   function openSheet() {
     sheetOpen = true;
+    q("#pSheetBackdrop").classList.remove("hidden");
     q("#pSheet").classList.remove("hidden");
     renderSheet();
     wake(true);
@@ -640,7 +808,10 @@
   function closeSheet() {
     sheetOpen = false;
     q("#pSheet").classList.add("hidden");
+    q("#pSheetBackdrop").classList.add("hidden");
   }
+  q("#sheetClose").onclick = () => closeSheet();
+  q("#pSheetBackdrop").onclick = () => closeSheet();
   function sheetRow(label, valueText, optsHtml) {
     return `<div class="p-sheet-row"><div><div class="lbl">${label}</div><div class="val">${valueText || ""}</div></div><div class="opt-row">${optsHtml || ""}</div></div>`;
   }
@@ -674,6 +845,10 @@
         `<button class="opt${srv.id === currentProvider ? " active" : ""}" data-s="${esc(srv.id)}">${esc(srv.id)}${srv.default ? " ★" : ""}</button>`).join("");
     }
     html += sheetRow("Server", "", sOpts);
+    // Aspect ratio (VLC-style)
+    const arOpts = ASPECTS.map((r) =>
+      `<button class="opt${(settings.aspectRatio || "16:10") === r ? " active" : ""}" data-ar="${r}">${r}</button>`).join("");
+    html += sheetRow("Aspect ratio", "A key cycles", arOpts);
     // Download
     if (!ctx?.offline) html += sheetRow("Download", "", `<button class="opt" data-dl="1">Download episode</button>`);
     // Speed
@@ -687,6 +862,10 @@
       <label class="switch"><input type="checkbox" id="swAutoNext" ${settings.autoNext ? "checked" : ""}><span class="sl"></span></label></div>`;
     html += `<div class="p-sheet-row"><div><div class="lbl">Subtitles</div><div class="val">${subIndex >= 0 ? esc(subTracks[subIndex]?.label || "") : "Off"}</div></div>
       <div class="opt-row"><button class="opt" data-cc="1">Change</button></div></div>`;
+    // Diagnostics + shortcuts (v0.3.0)
+    const ttf = diag.tFirstFrame ? ((diag.tFirstFrame - diag.tOpen) / 1000).toFixed(1) + "s" : "—";
+    html += `<div class="p-sheet-row"><div><div class="lbl">Stream started in</div><div class="val">${ttf}${diag.provider ? ` · server ${esc(diag.provider)}` : ""}</div></div></div>`;
+    html += `<div class="p-sheet-row"><div><div class="lbl">Keyboard shortcuts</div><div class="val">Space / K play-pause · ← → seek 10s · ↑ ↓ volume · M mute · B sub/dub · A aspect ratio · F fullscreen · N / P next / prev episode · C subtitles · Esc back</div></div></div>`;
     body.innerHTML = html;
     body.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
       hls.nextLevel = Number(b.dataset.q);
@@ -702,6 +881,12 @@
       loadFromServer(b.dataset.s, gen);
     });
     body.querySelectorAll("[data-dl]").forEach((b) => b.onclick = () => { closeSheet(); downloadCurrent(); });
+    body.querySelectorAll("[data-ar]").forEach((b) => b.onclick = () => {
+      settings.aspectRatio = b.dataset.ar;
+      saveSettings();
+      applyAspect();
+      renderSheet();
+    });
     body.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
       video.playbackRate = Number(b.dataset.sp);
       pToast(`Speed ${video.playbackRate}×`);
@@ -727,7 +912,6 @@
         title: titleOf(ctx.details), cover: coverOf(ctx.details),
       });
       toast(`Download queued: Ep ${ctx.episode} — see Downloads`);
-      console.log("dl_start", res);
     } catch (e) {
       toast("Download failed to start: " + e);
     }
@@ -751,9 +935,10 @@
     gen++;
     const g = gen;
     ctx = { details, episode: dl.episode, type: dl.type_ || "sub", offline: true, dlId: dl.id };
+    diag = { tOpen: performance.now(), tManifest: 0, tFirstFrame: 0, provider: null };
     if (miniMode) exitMini();
-    els.playerSlot.appendChild(wrap);
-    q("#pTitle").textContent = `${titleOf(details)} — Episode ${dl.episode} (Downloaded)`;
+    openPopup();
+    paintTitle();
     q("#playerError").classList.add("hidden");
     q("#skipBox").classList.add("hidden");
     closeSheet();
@@ -804,18 +989,27 @@
 
   /* ---------- public API ---------- */
   window.Player = {
-    open, stop,
+    open, stop, prefetch, cycleAspect, toggleSubDub,
+    openPopup, closePopup, isPopupOpen,
     stopIfPlaying() {
-      // Mini-player keeps playing while browsing — only stop inline playback.
+      // Mini-player keeps playing while browsing — only stop popup playback.
       if (ctx && !miniMode) stop();
     },
     isPlaying: () => !!ctx,
     get ctx() { return ctx; },
+    getDiagnostics() {
+      return {
+        provider: diag.provider,
+        secondsToManifest: diag.tManifest ? +((diag.tManifest - diag.tOpen) / 1000).toFixed(2) : null,
+        secondsToFirstFrame: diag.tFirstFrame ? +((diag.tFirstFrame - diag.tOpen) / 1000).toFixed(2) : null,
+      };
+    },
     downloadEpisode,
     downloadCurrent,
     playOffline,
     mount() { els.playerSlot.appendChild(wrap); },
   };
   // mount the player into the details slot on load
+  applyAspect();
   els.playerSlot.appendChild(wrap);
 })();

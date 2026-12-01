@@ -197,7 +197,9 @@ impl DeviceIdentity {
         match Self::generate() {
             Ok(identity) => {
                 if let Err(e) = identity.save(app_data_dir) {
-                    eprintln!("[anistation] could not save installation file: {e}");
+                    crate::log_msg(&format!(
+                        "[anistation] could not save installation file: {e}"
+                    ));
                 }
                 identity
             }
@@ -207,7 +209,9 @@ impl DeviceIdentity {
                 // ApiClient reports "dummy" mode only when there is no
                 // identity at all, so this path still signs — with a
                 // fresh key each launch. It should never happen.
-                eprintln!("[anistation] key generation failed ({e}); using ephemeral key");
+                crate::log_msg(&format!(
+                    "[anistation] key generation failed ({e}); using ephemeral key"
+                ));
                 Self::generate().unwrap_or_else(|_| Self {
                     installation_id: uuid::Uuid::new_v4().to_string(),
                     signing_key: SigningKey::from_bytes(&[1u8; 32].into())
@@ -299,13 +303,17 @@ pub async fn attempt_register_once(app: AppHandle) {
     if let Ok(text) = serde_json::to_string_pretty(&marker) {
         let _ = tokio::fs::create_dir_all(&dir).await;
         if let Err(e) = tokio::fs::write(&marker_path, text).await {
-            eprintln!("[anistation] could not write register marker: {e}");
+            crate::log_msg(&format!(
+                "[anistation] could not write register marker: {e}"
+            ));
         }
     }
     if success {
-        println!("[anistation] auth register succeeded");
+        crate::log_msg("[anistation] auth register succeeded");
     } else {
-        eprintln!("[anistation] auth register failed (recorded, will not retry): {note}");
+        crate::log_msg(&format!(
+            "[anistation] auth register failed (recorded, will not retry): {note}"
+        ));
     }
 }
 
@@ -472,7 +480,9 @@ pub async fn auth_google_start(
     // Best effort: if the browser cannot be opened the frontend still
     // has the URL to show/copy.
     if let Err(e) = crate::api::open_url(app, url.clone()).await {
-        eprintln!("[anistation] could not open browser for Google sign-in: {e}");
+        crate::log_msg(&format!(
+            "[anistation] could not open browser for Google sign-in: {e}"
+        ));
     }
     Ok(json!({ "url": url, "port": port }))
 }

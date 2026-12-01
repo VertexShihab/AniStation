@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.1 — You (Profile) page + all sub-pages.
+/* AniStation Desktop v0.3.1 — You (Profile) page + all sub-pages.
  * Local profile only: no sign-in, no cloud sync, no fake connected
  * state. AniList/MAL "Connect" opens the username-import flow and says
  * sync is local-only. Backup/Export write real files via Rust
@@ -94,7 +94,7 @@
     appCard.appendChild(row("⇅", "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row("ℹ", "About", "v0.2.1", () => openAbout()));
+    appCard.appendChild(row("ℹ", "About", "v0.3.1", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -138,6 +138,7 @@
     }, { danger: true }));
     body.appendChild(prefCard);
 
+    if (window.syncTbAvatar) syncTbAvatar();
     if (settings.experimental.debug) {
       const dbg = document.createElement("div");
       dbg.className = "sub-card";
@@ -244,7 +245,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.2.1", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation Desktop", version: "0.3.1", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -319,7 +320,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.2.1", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation Desktop", version: "0.3.1", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -408,7 +409,7 @@
           <div class="info-card" style="cursor:default"><div class="ic">${ICO.link}</div><div><div class="t">Connected apps</div><div class="s">Connect AniList or MyAnimeList for automatic sync, or import and export lists locally.</div></div></div>
         </div>
         <div class="sub-card"><h3>App info</h3>
-          <p>App version 0.2.1</p>
+          <p>App version 0.3.1</p>
           <div class="info-card" id="aboutPrivacy"><div class="ic">${ICO.lock}</div><div><div class="t">Privacy policy</div><div class="s">See how app data is handled.</div></div></div>
           <div class="info-card" id="aboutTerms"><div class="ic">${ICO.file}</div><div><div class="t">Terms of use</div><div class="s">Read the terms for using AniStation.</div></div></div>
         </div>
@@ -467,7 +468,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation Desktop v0.2.1 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.2.1 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation Desktop v0.3.1 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.3.1 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugCopy").onclick = () => {
         const text = compose();
@@ -538,11 +539,18 @@
           <label class="field"><span>Default subtitle language</span><select id="psSub"><option>English</option><option>Japanese</option><option>None</option></select></label>
           <label class="field"><span>Default server</span><select id="psServer"><option value="auto">Auto</option><option>mimi</option><option>shiro</option><option>kuro</option><option>punch</option><option>sora</option><option>poko</option></select></label>
           <p class="muted small">Used for new anime. Auto chooses an available source for your audio preference.</p></div>
-        <div class="sub-card"><h3>Gesture Controls</h3><div id="psGestures"></div></div>`;
+        <div class="sub-card"><h3>Gesture Controls</h3><div id="psGestures"></div></div>
+        <div class="sub-card"><h3>Aspect Ratio</h3>
+          <label class="field"><span>Default aspect ratio</span><select id="psAspect"><option>16:10</option><option>16:9</option><option>4:3</option><option>21:9</option><option>1:1</option><option>5:4</option></select></label>
+          <p class="muted small">16:10 is the default. Press A in the player to cycle through the ratios while watching.</p></div>
+        <div class="sub-card"><h3>Keyboard Shortcuts</h3>
+          <p class="muted small" style="line-height:1.9">Space / K — Play / pause<br>← → — Seek 10 seconds<br>↑ ↓ — Volume<br>M — Mute / unmute<br>B — Switch Sub / Dub<br>A — Cycle aspect ratio (16:10 → 16:9 → 4:3 → 21:9 → 1:1 → 5:4)<br>F — Fullscreen<br>N / P — Next / previous episode<br>C — Cycle subtitles<br>Esc — Close player / back<br>Ctrl+R — Refresh<br>Alt+← — Back</p></div>`;
       body.appendChild(wrap);
       wrap.querySelector("#psAudio").value = settings.defaultAudio;
       wrap.querySelector("#psSub").value = settings.defaultSubLang;
       wrap.querySelector("#psServer").value = settings.defaultServer;
+      wrap.querySelector("#psAspect").value = settings.aspectRatio || "16:10";
+      wrap.querySelector("#psAspect").onchange = (e) => { settings.aspectRatio = e.target.value; saveSettings(); };
       wrap.querySelector("#psAudio").onchange = (e) => { settings.defaultAudio = e.target.value; saveSettings(); };
       wrap.querySelector("#psSub").onchange = (e) => { settings.defaultSubLang = e.target.value; saveSettings(); };
       wrap.querySelector("#psServer").onchange = (e) => { settings.defaultServer = e.target.value; saveSettings(); };

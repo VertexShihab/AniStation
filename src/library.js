@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.1 — My List, Watch History, Downloads.
+/* AniStation Desktop v0.3.1 — My List, Watch History, Downloads.
  * My List: poster grid + status filter chips (Watching / Plan to watch /
  * Completed / On hold / Dropped / Rewatching); each item keeps its status
  * (change it from the card's status menu). Watch History: full list,
@@ -45,6 +45,12 @@
     });
     $("mylistEmpty").classList.toggle("hidden", list.length > 0 || Object.keys(myList()).length > 0);
     if (Object.keys(myList()).length === 0) $("mylistEmpty").classList.remove("hidden");
+    if (window.renderSidePlaylists) renderSidePlaylists();
+  };
+  /* Sidebar "My Lists" rows open My List filtered to one status (v0.3.1). */
+  window.renderMyListFiltered = function (status) {
+    myListFilter = status;
+    renderMyList();
   };
   function openStatusMenu(e, item) {
     const menu = els.kebabMenu;

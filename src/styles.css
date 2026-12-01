@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.0 — dark-first UI modelled on the Android app.
+/* AniStation Desktop v0.3.1 — dark-first UI modelled on the Android app.
  * Pure black background, #1C1C1E cards, white pills, green AIRING,
  * red progress. Light theme via [data-theme="light"]. */
 :root {
@@ -65,7 +65,32 @@ a { color: var(--text); }
 .side-nav-btn:hover { background: var(--card); color: var(--text); }
 .side-nav-btn.active { background: var(--card); color: var(--text); font-weight: 700; }
 .nav-ico { font-size: 17px; width: 22px; text-align: center; }
-.side-foot { margin-top: auto; }
+/* --- sidebar, YouTube Music style (v0.3.1): logo at top, nav, a
+ * PLAYLISTS-style "My Lists" section, Settings at the bottom. The
+ * hamburger collapses it to icon-only (like the collapsed YT Music
+ * sidebar): labels, playlists and version hide, icons centre. --- */
+.side-sec { margin-top: 6px; }
+.side-sec-title { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
+  color: var(--muted); padding: 4px 12px 8px; }
+.side-pl-row { display: flex; align-items: center; gap: 12px; width: 100%; background: transparent;
+  border: none; color: var(--muted); padding: 9px 12px; border-radius: 12px; font-size: 14px; text-align: left; }
+.side-pl-row:hover { background: var(--card); color: var(--text); }
+.side-pl-row .pl-ico { font-size: 15px; width: 22px; text-align: center; flex: 0 0 auto; }
+.side-pl-row .pl-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-pl-row .pl-count { font-size: 12px; color: var(--muted); }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.side-settings { width: 100%; }
+body.sidebar-collapsed #sidebar { width: 76px; flex: 0 0 76px; padding: 18px 10px; align-items: stretch; }
+body.sidebar-collapsed .side-logo { justify-content: center; padding: 2px 0; }
+body.sidebar-collapsed .side-logo .logo-word,
+body.sidebar-collapsed .side-nav-btn .nav-lbl,
+body.sidebar-collapsed .side-pl-row .pl-lbl,
+body.sidebar-collapsed .side-pl-row .pl-count,
+body.sidebar-collapsed .side-sec,
+body.sidebar-collapsed .side-version { display: none; }
+body.sidebar-collapsed .side-nav-btn,
+body.sidebar-collapsed .side-pl-row { justify-content: center; padding: 11px 0; }
+body.sidebar-collapsed .side-nav-btn .nav-ico { width: auto; }
 .side-version { color: var(--muted); font-size: 12px; padding: 0 6px; }
 
 #main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 26px 60px; }
@@ -122,9 +147,11 @@ a { color: var(--text); }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .card .score { color: #fbbf24; }
-.card .pill-format { position: absolute; left: 8px; bottom: 64px; background: #fff; color: #000;
+/* Pills sit ON the 225px image (top-based: the card height varies with
+ * the title, so bottom-based pills used to overlap the title text). */
+.card .pill-format { position: absolute; left: 8px; top: 181px; background: #fff; color: #000;
   font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 10px; }
-.card .pill-year { position: absolute; left: 8px; bottom: 40px; background: rgba(0,0,0,.72); color: #fff;
+.card .pill-year { position: absolute; left: 8px; top: 203px; background: rgba(0,0,0,.72); color: #fff;
   font-size: 11px; padding: 3px 8px; border-radius: 10px; }
 .card .pill-airing { position: absolute; left: 8px; top: 8px; background: var(--green); color: #fff;
   font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 10px; }
@@ -260,23 +287,28 @@ html[data-theme="light"] #dDesc { color: #444; }
 #playerWrap.idle { cursor: none; }
 #playerWrap.idle .p-chrome { opacity: 0; pointer-events: none; }
 .p-chrome { transition: opacity .25s; z-index: 6; }
-.p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px;
-  padding: 12px 14px; background: linear-gradient(180deg, rgba(0,0,0,.75), transparent); }
-.p-top .p-title { flex: 1; color: #fff; font-size: 15px; font-weight: 600; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; margin-left: 6px; }
-.p-btn { background: rgba(0,0,0,.35); border: none; color: #fff; font-size: 18px; width: 38px; height: 38px;
+.p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px;
+  padding: 18px 22px; background: linear-gradient(180deg, rgba(0,0,0,.78), transparent); }
+.p-logo { width: 32px; height: 32px; border-radius: 8px; flex: 0 0 auto; }
+.p-title-block { flex: 1; min-width: 0; margin-left: 2px; }
+.p-title { color: #fff; font-size: 17px; font-weight: 700; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.p-sub { color: rgba(255,255,255,.72); font-size: 12px; margin-top: 1px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-btn { background: rgba(0,0,0,.35); border: none; color: #fff; font-size: 20px; width: 44px; height: 44px;
   border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .p-btn:hover { background: rgba(255,255,255,.22); }
-.p-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 34px; pointer-events: none; }
+.p-btn.fs-on { background: rgba(255,255,255,.28); }
+.p-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 40px; pointer-events: none; }
 .p-center .p-btn { pointer-events: auto; }
-.p-center .p-big { width: 64px; height: 64px; font-size: 30px; background: rgba(0,0,0,.45); }
-.p-center .p-side { width: 48px; height: 48px; font-size: 20px; background: rgba(0,0,0,.35); }
+.p-center .p-big { width: 78px; height: 78px; font-size: 34px; background: rgba(0,0,0,.45); }
+.p-center .p-side { width: 56px; height: 56px; font-size: 22px; background: rgba(0,0,0,.35); }
 .p-flash { position: absolute; top: 50%; transform: translateY(-50%); color: #fff; font-size: 15px; font-weight: 700;
   background: rgba(0,0,0,.5); padding: 8px 14px; border-radius: 16px; opacity: 0; pointer-events: none; }
 .p-flash.go { animation: flash 0.7s ease-out; }
 .p-flash-l { left: 12%; } .p-flash-r { right: 12%; }
 @keyframes flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
-.p-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 14px 12px;
+.p-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 22px 18px;
   background: linear-gradient(0deg, rgba(0,0,0,.85), transparent); }
 .p-seek-row { display: flex; align-items: center; gap: 10px; }
 .p-time { color: #eee; font-size: 12px; white-space: nowrap; }
@@ -299,12 +331,16 @@ html[data-theme="light"] #dDesc { color: #444; }
 .p-toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.8);
   color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 16px; z-index: 9; pointer-events: none; }
 
-/* settings bottom sheet inside the player */
-.p-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; background: #141416;
-  border-radius: 18px 18px 0 0; padding: 10px 18px 22px; max-height: 78%; overflow-y: auto;
-  box-shadow: 0 -8px 30px rgba(0,0,0,.6); }
-.p-sheet .drag { width: 44px; height: 5px; border-radius: 3px; background: #555; margin: 2px auto 12px; }
-.p-sheet h4 { margin: 4px 0 12px; font-size: 16px; color: #fff; }
+/* settings CENTERED popup inside the player (v0.3.1): same dark card,
+ * rounded, pill options as the Download All sheet — not a bottom sheet,
+ * not a side panel. Clicking the dimmed backdrop closes it. */
+.p-sheet-backdrop { position: absolute; inset: 0; z-index: 9; background: rgba(0,0,0,.55); }
+.p-sheet { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10;
+  background: #141416; border: 1px solid var(--line); border-radius: 20px;
+  padding: 16px 20px 20px; width: min(520px, calc(100% - 32px)); max-height: 84%; overflow-y: auto;
+  box-shadow: 0 24px 60px rgba(0,0,0,.7); }
+.p-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.p-sheet h4 { margin: 4px 0; font-size: 17px; color: #fff; }
 .p-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 11px 0; border-bottom: 1px solid #262628; }
 .p-sheet-row:last-child { border-bottom: none; }
@@ -444,3 +480,193 @@ input[type="range"].slider { width: 180px; accent-color: #fff; }
 .info-card .ic svg { width: 20px; height: 20px; vertical-align: -3px; }
 .btn.pill svg { width: 16px; height: 16px; vertical-align: -2px; }
 .p-btn svg { width: 20px; height: 20px; }
+
+/* ================================================================
+   v0.3.0 — frameless window + titlebar, popup player, YouTube-style
+   home grid, redesigned section headers, Download All sheet,
+   confirmation animation, aspect ratios, view transitions.
+   ================================================================ */
+
+/* --- frameless window: titlebar on top, shell fills the rest --- */
+body { display: flex; flex-direction: column; height: 100vh; }
+#shell { height: auto; flex: 1; min-height: 0; }
+/* v0.3.1 titlebar, Spotify-style: hamburger, back / forward / refresh,
+ * CENTERED search bar, avatar, min / max / close. */
+#titlebar { flex: 0 0 48px; height: 48px; display: flex; align-items: center; gap: 6px;
+  background: var(--bg2); border-bottom: 1px solid var(--line); user-select: none; z-index: 100;
+  padding: 0 8px 0 10px; }
+.tb-btn { width: 36px; height: 36px; border: none; border-radius: 50%;
+  background: transparent; color: var(--text); font-size: 20px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.tb-btn:hover { background: var(--card2); }
+.tb-btn.disabled { opacity: .28; cursor: default; }
+.tb-btn.disabled:hover { background: transparent; }
+#menuBtn { font-size: 19px; }
+#refreshBtn { font-size: 19px; }
+/* Centered search: the sidebar search moved here (v0.3.1). The wrapper
+ * stays .side-search so the suggestion dropdown + the outside-click
+ * handler keep working; it is positioned relative for the dropdown. */
+.tb-search { flex: 1; min-width: 0; display: flex; justify-content: center; }
+.tb-search #searchInput { max-width: 480px; }
+.tb-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.tb-avatar { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--card); padding: 0; overflow: hidden; flex: 0 0 auto; }
+.tb-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tb-avatar:hover { outline: 2px solid #555; }
+.tb-win { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+/* Stylish unique window controls: circular buttons, CSS-drawn glyphs
+ * (not Windows rectangles). Close hovers red. */
+.win-btn { position: relative; width: 30px; height: 30px; border: none; border-radius: 50%;
+  background: transparent; color: var(--text); cursor: pointer; }
+.win-btn:hover { background: rgba(255,255,255,.12); }
+html[data-theme="light"] .win-btn:hover { background: rgba(0,0,0,.08); }
+.win-btn::before, .win-btn::after { content: ""; position: absolute; background: currentColor; }
+#winMin::before { left: 50%; top: 62%; width: 11px; height: 1.6px; transform: translate(-50%, -50%); }
+#winMax::before { left: 50%; top: 50%; width: 10px; height: 10px; transform: translate(-50%, -50%);
+  background: transparent; border: 1.6px solid currentColor; border-radius: 1px; }
+#winMax.maximized::before { left: 46%; top: 44%; width: 9px; height: 9px; }
+#winMax.maximized::after { left: 56%; top: 56%; width: 9px; height: 9px; transform: translate(-50%, -50%);
+  background: var(--bg2); border: 1.6px solid currentColor; border-radius: 1px; }
+#winClose::before, #winClose::after { left: 50%; top: 50%; width: 13px; height: 1.6px; }
+#winClose::before { transform: translate(-50%, -50%) rotate(45deg); }
+#winClose::after { transform: translate(-50%, -50%) rotate(-45deg); }
+#winClose:hover { background: #e81123; color: #fff; }
+/* Splash + auth sit below the titlebar so the window stays closable. */
+#splash { inset: 48px 0 0 0; }
+#authScreen { inset: 48px 0 0 0; }
+
+/* --- view transitions + hover polish --- */
+.view { animation: viewIn .22s ease; }
+@keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+#main { scroll-behavior: smooth; }
+.btn, .chip, .tab, .side-nav-btn, .you-row, .ep-row, .tl-card, .card img {
+  transition: background .15s ease, filter .15s ease, transform .2s ease; }
+
+/* --- section headers, redesigned (v0.3.0) --- */
+.sec-head { display: flex; align-items: center; margin: 26px 0 14px; font-size: 19px; }
+.sec-head .sec-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sec-head .sec-ico { width: 34px; height: 34px; border-radius: 10px; flex: 0 0 34px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--card); border: 1px solid var(--line); font-size: 17px; }
+.sec-head .sec-ico.flame { color: var(--red); background: rgba(255,45,85,.12); border-color: rgba(255,45,85,.28); }
+.sec-head .sec-ico.heart { color: var(--pink); background: rgba(255,55,95,.12); border-color: rgba(255,55,95,.28); }
+.sec-head .sec-ico svg { width: 19px; height: 19px; }
+.sec-head .sec-title { font-weight: 800; font-size: 19px; }
+.sec-head .sec-count { font-size: 12px; font-weight: 700; color: var(--muted);
+  background: var(--card2); border: 1px solid var(--line); padding: 2px 9px; border-radius: 10px; }
+.sec-head .sec-more { margin-left: auto; background: var(--card); border: 1px solid var(--line);
+  color: var(--text); padding: 7px 14px; border-radius: 16px; font-size: 13px; font-weight: 600; flex: 0 0 auto; }
+.sec-head .sec-more:hover { background: var(--card2); }
+
+/* --- YouTube-style grid (v0.3.0) --- */
+.yt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px 14px; }
+.yt-card { cursor: pointer; }
+.yt-thumb { position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: var(--card); }
+.yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
+.yt-card:hover .yt-thumb img { transform: scale(1.05); }
+.yt-dur { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.82); color: #fff;
+  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+.yt-air { position: absolute; left: 6px; top: 6px; background: var(--green); color: #fff;
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 8px; }
+.yt-title { font-size: 14px; font-weight: 600; line-height: 1.35; margin-top: 8px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.yt-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+/* --- real mascot loading image (APK asset) --- */
+.mascot-webp { width: 110px; height: 110px; object-fit: contain; }
+
+/* --- generic bottom sheet (v0.3.0): Download All, Add-to-list.
+ * v0.3.1: sheets are VERTICALLY CENTERED — equal space above and
+ * below — not stuck to the bottom of the window. --- */
+.sheet-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 280;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .18s ease; }
+.sheet-overlay.open { opacity: 1; }
+.sheet-overlay .sheet { transform: translateY(24px); transition: transform .18s ease; text-align: left;
+  border-radius: 20px; }
+.sheet-overlay.open .sheet { transform: translateY(0); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-title { font-size: 19px; font-weight: 800; text-align: left; }
+.sheet-x { background: var(--card2); border: 1px solid var(--line); color: var(--text);
+  width: 32px; height: 32px; border-radius: 50%; font-size: 14px; flex: 0 0 auto; }
+.sheet-x:hover { filter: brightness(1.25); }
+.sheet-sub { color: var(--muted); font-size: 13px; margin: 6px 0 14px; text-align: left; }
+.sheet-anime { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.sheet-anime img { width: 56px; height: 80px; object-fit: cover; border-radius: 10px; background: var(--card2); }
+.sheet-anime-title { font-size: 16px; font-weight: 700; }
+.sheet-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #262628; }
+.sheet-label { font-size: 14px; color: #eee; flex: 0 0 76px; }
+.pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.mini-pill { background: #2a2a2c; color: #fff; border: 1px solid #3a3a3c; padding: 6px 13px;
+  border-radius: 14px; font-size: 12px; text-transform: capitalize; }
+.mini-pill.active { background: #fff; color: #000; border-color: #fff; font-weight: 700; }
+.mini-pill:disabled { opacity: .35; cursor: default; }
+.sheet-path { font-size: 12px; color: var(--muted); padding: 8px 0 2px; word-break: break-all; }
+.range-row { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #eee; }
+.range-row input { width: 72px; padding: 7px 9px; background: var(--card2); }
+#dlCustomPath { flex: 1; padding: 8px 10px; background: var(--card2); min-width: 0; }
+.sheet-note { font-size: 12px; color: var(--muted); text-align: center; margin: 12px 0 4px; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 14px; }
+.sheet-actions .btn { flex: 1; margin-top: 0; }
+.status-list { display: flex; flex-direction: column; margin: 6px 0 12px; }
+.status-row { display: flex; align-items: center; justify-content: space-between; width: 100%;
+  background: none; border: none; color: #fff; padding: 13px 6px; font-size: 15px;
+  text-align: left; border-bottom: 1px solid #262628; }
+.status-row:hover { background: #1e1e20; }
+.status-row.active { font-weight: 700; }
+.status-check { color: var(--green); font-size: 16px; }
+
+/* --- download confirmation animation (v0.3.0) --- */
+.confirm-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 320;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .2s ease; }
+.confirm-overlay.show { opacity: 1; }
+.confirm-card { background: #141416; border: 1px solid var(--line); border-radius: 20px;
+  padding: 28px 30px; text-align: center; max-width: 420px; width: calc(100% - 40px);
+  transform: scale(.92); transition: transform .2s ease; }
+.confirm-overlay.show .confirm-card { transform: scale(1); }
+.confirm-check { width: 72px; height: 72px; margin: 0 auto 12px; display: block; }
+.confirm-check circle { stroke: var(--green); stroke-width: 3; fill: none;
+  stroke-dasharray: 151; stroke-dashoffset: 151; animation: drawCheck .5s ease forwards; }
+.confirm-check path { stroke: var(--green); stroke-width: 4; fill: none;
+  stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 36; stroke-dashoffset: 36; animation: drawCheck .35s .4s ease forwards; }
+@keyframes drawCheck { to { stroke-dashoffset: 0; } }
+.confirm-title { font-size: 19px; font-weight: 800; color: #fff; }
+.confirm-sub { color: var(--muted); font-size: 13px; margin: 8px 0 18px; line-height: 1.5; }
+.confirm-actions { display: flex; gap: 10px; justify-content: center; }
+
+/* --- full-window player (v0.3.1, AniFam-style): the popup IS the
+ * screen — opaque black, fills the WHOLE window, no margins, no
+ * backdrop showing the app. The wrap is centred in it; the video
+ * letterboxes inside the wrap for the chosen aspect ratio. --- */
+.player-popup { position: fixed; inset: 0; z-index: 120; background: #000;
+  display: flex; align-items: center; justify-content: center; }
+.player-popup-card { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.player-popup-card #playerWrap { width: 100%; max-height: 100%; max-width: 100%;
+  border-radius: 0; box-shadow: none; }
+/* VLC-style aspect ratios: the wrap's box changes, video letterboxes. */
+#playerWrap[data-aspect="16:10"] { aspect-ratio: 16/10; }
+#playerWrap[data-aspect="16:9"] { aspect-ratio: 16/9; }
+#playerWrap[data-aspect="4:3"] { aspect-ratio: 4/3; }
+#playerWrap[data-aspect="21:9"] { aspect-ratio: 21/9; }
+#playerWrap[data-aspect="1:1"] { aspect-ratio: 1/1; }
+#playerWrap[data-aspect="5:4"] { aspect-ratio: 5/4; }
+#miniPlayer #playerWrap { aspect-ratio: 16/9; }
+.p-aspect { width: auto; padding: 0 12px; border-radius: 19px; font-size: 13px; font-weight: 700; }
+
+/* --- real APK icon in the app chrome --- */
+.logo-img { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 auto; }
+
+/* --- search fix (v0.3.0): poster slots are never black holes --- */
+.card img, .yt-thumb img, .hero img.hero-bg, .hist-card img, .ep-thumb img,
+.tl-card img, .history-row img, .dl-row img, .suggest-item img {
+  background: linear-gradient(160deg, #262628, #141416);
+}
+/* The main view never scrolls sideways: a stray wide child used to leave
+ * the window with only a horizontal scrollbar and no visible results. */
+#main { overflow-x: hidden; }
+
+/* --- popup player (v0.3.0): the details-page slot is only a hidden
+ * parking spot for the <video> element — never a visible empty box. --- */
+#playerSlot { display: none; }

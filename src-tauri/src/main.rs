@@ -18,6 +18,29 @@
 //! No sign-in, Chromecast or Discord in v2. MyList, history and resume
 //! progress live in the frontend's localStorage.
 
+//! v0.3.0: frameless window (decorations:false + custom titlebar), no
+//! console window on Windows (windows_subsystem), logs go to a file.
+
+// Windows release builds must NOT spawn a console window (the user saw a
+// cmd window over the app on his PC): this attribute removes it. Debug
+// builds keep the console, which is useful on the VM.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+/// Append one log line to the app log file (temp dir) — never stdout.
+/// The app must never print to a visible console on Windows; the file is
+/// there if the user ever needs to send us a log.
+pub fn log_msg(msg: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("anistation-desktop.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{}", msg);
+    }
+}
+
 mod api;
 mod auth;
 mod downloads;
@@ -100,8 +123,12 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 *proxy.download_dir.lock().await = Some(download_dir);
                 match hls::start_proxy(proxy).await {
-                    Ok(port) => println!("[anistation] HLS proxy on 127.0.0.1:{port}"),
-                    Err(e) => eprintln!("[anistation] HLS proxy failed to start: {e}"),
+                    Ok(port) => {
+                        crate::log_msg(&format!("[anistation] HLS proxy on 127.0.0.1:{port}"))
+                    }
+                    Err(e) => {
+                        crate::log_msg(&format!("[anistation] HLS proxy failed to start: {e}"))
+                    }
                 }
             });
             Ok(())
@@ -121,6 +148,7 @@ fn main() {
             schedule::api_schedule,
             downloads::get_download_dir,
             downloads::set_download_dir,
+            downloads::reset_download_dir,
             downloads::disk_usage,
             downloads::dl_start,
             downloads::dl_list,

@@ -340,6 +340,47 @@ pub fn pick_best_variant(variants: &[Variant]) -> Option<&Variant> {
     variants.iter().max_by_key(|v| v.bandwidth)
 }
 
+/// Height (in pixels) of a variant, from its `RESOLUTION=WxH` tag.
+pub fn variant_height(v: &Variant) -> Option<u32> {
+    v.resolution
+        .as_deref()
+        .and_then(|res| res.rsplit('x').next())
+        .and_then(|h| h.parse::<u32>().ok())
+        .filter(|h| *h > 0)
+}
+
+/// Pick a variant for a requested height ("1080p" / "720p" / "360p"):
+/// the highest variant whose height does not exceed the request; if every
+/// variant is taller, the smallest one; `None` means best available.
+/// Used by the Download All sheet's quality pills.
+pub fn pick_variant_for_height(variants: &[Variant], height: Option<u32>) -> Option<&Variant> {
+    let Some(want) = height else {
+        return pick_best_variant(variants);
+    };
+    let mut under: Option<&Variant> = None;
+    let mut smallest: Option<&Variant> = None;
+    for v in variants {
+        let h = variant_height(v).unwrap_or(u32::MAX);
+        let smallest_h = smallest.map(|s| variant_height(s).unwrap_or(u32::MAX));
+        if smallest_h.is_none() || h < smallest_h.unwrap() {
+            smallest = Some(v);
+        }
+        if h <= want {
+            let under_h = under.map(|u| variant_height(u).unwrap_or(0));
+            if under_h.is_none() || h > under_h.unwrap() {
+                under = Some(v);
+            }
+        }
+    }
+    under.or(smallest)
+}
+
+/// Parse a quality label ("1080p", "720p", "360p", "Auto") to a height.
+pub fn parse_quality_height(q: Option<&str>) -> Option<u32> {
+    q.and_then(|s| s.trim_end_matches(['p', 'P']).parse::<u32>().ok())
+        .filter(|h| *h > 0)
+}
+
 /// Quality label from a variant, e.g. `1440x1080` -> `"1080p"`.
 pub fn quality_label(variant: Option<&Variant>) -> String {
     match variant.and_then(|v| v.resolution.as_deref()) {
@@ -449,6 +490,18 @@ where
 // Commands
 // ---------------------------------------------------------------------------
 
+/// Forget a custom download dir (delete the override file) and go back to
+/// the default `~/Downloads/AniStation`. The Download All sheet's
+/// "Internal" location uses this.
+#[tauri::command]
+pub async fn reset_download_dir(state: State<'_, AppState>) -> Result<Value, String> {
+    let app_data = state.downloads.app_data_dir();
+    let _ = tokio::fs::remove_file(app_data.join(DOWNLOAD_DIR_FILE)).await;
+    let dir = default_download_dir();
+    *state.proxy.download_dir.lock().await = Some(dir.clone());
+    Ok(json!({ "dir": dir.to_string_lossy() }))
+}
+
 #[tauri::command]
 pub async fn get_download_dir(state: State<'_, AppState>) -> Result<Value, String> {
     let dir = state.downloads.download_dir().await;
@@ -522,7 +575,10 @@ pub async fn dl_start(
     provider: String,
     title: String,
     cover: String,
+    quality: Option<String>,
+    subtitle_lang: Option<String>,
 ) -> Result<Value, String> {
+    let quality_height = parse_quality_height(quality.as_deref());
     let id = format!("{anilist_id}-{episode}-{type_}");
     let dir = state.downloads.download_dir().await;
     {
@@ -556,7 +612,15 @@ pub async fn dl_start(
     let spawn_id = id.clone();
     tauri::async_runtime::spawn(async move {
         run_download(
-            task_app, spawn_id, anilist_id, mal_id, episode, type_, provider,
+            task_app,
+            spawn_id,
+            anilist_id,
+            mal_id,
+            episode,
+            type_,
+            provider,
+            quality_height,
+            subtitle_lang,
         )
         .await;
     });
@@ -670,6 +734,7 @@ fn decode_playlist_body(body: &[u8], key: &[u8]) -> Option<String> {
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_download(
     app: AppHandle,
     id: String,
@@ -678,11 +743,22 @@ async fn run_download(
     episode: u32,
     type_: String,
     provider: String,
+    quality_height: Option<u32>,
+    subtitle_lang: Option<String>,
 ) {
     let state = app.state::<AppState>();
     let dir = state.downloads.download_dir().await;
     let result: Result<(String, u64), String> = run_download_inner(
-        &state, &dir, &id, anilist_id, mal_id, episode, &type_, &provider,
+        &state,
+        &dir,
+        &id,
+        anilist_id,
+        mal_id,
+        episode,
+        &type_,
+        &provider,
+        quality_height,
+        subtitle_lang.as_deref(),
     )
     .await;
     match result {
@@ -718,6 +794,8 @@ async fn run_download_inner(
     episode: u32,
     type_: &str,
     provider: &str,
+    quality_height: Option<u32>,
+    subtitle_lang: Option<&str>,
 ) -> Result<(String, u64), String> {
     // 1. Sources via the same ApiClient as playback.
     let data = state
@@ -749,6 +827,36 @@ async fn run_download_inner(
         .and_then(|k| k.as_str())
         .and_then(|k| decode_b64url_key(k).ok())
         .unwrap_or_default();
+    // Subtitle track for the requested language ("English", "Japanese",
+    // "Off"/None): matched on lang or label, best-effort (see step 4b).
+    let subtitle_url = subtitle_lang.and_then(|want| {
+        let want = want.to_lowercase();
+        if want == "off" || want.is_empty() {
+            return None;
+        }
+        data.get("tracks")
+            .and_then(|t| t.as_array())
+            .and_then(|tracks| {
+                tracks
+                    .iter()
+                    .find(|t| {
+                        let lang = t
+                            .get("lang")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        let label = t
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        lang.contains(&want) || label.contains(&want)
+                    })
+                    .and_then(|t| t.get("url"))
+                    .and_then(|u| u.as_str())
+                    .map(str::to_string)
+            })
+    });
     // Remember the playback context exactly like `api_sources` does.
     {
         let mut guard = state.proxy.ctx.lock().await;
@@ -763,19 +871,20 @@ async fn run_download_inner(
     let master_text = decode_playlist_body(&master_body, &playlist_key)
         .ok_or_else(|| "master playlist could not be decoded".to_string())?;
 
-    // 3. Highest-bandwidth variant (or the master itself when it is
-    // already a media playlist).
+    // 3. Requested-height variant (or the best one when no quality was
+    // picked, or the master itself when it is already a media playlist).
     let variants = parse_master_variants(&master_text);
-    let (variant_url, variant_text, quality) = match pick_best_variant(&variants) {
-        Some(best) => {
-            let url = resolve_url(&master_url, &best.uri);
-            let body = fetch_bytes(&state.api.client, &url, &headers).await?;
-            let text = decode_playlist_body(&body, &playlist_key)
-                .ok_or_else(|| "variant playlist could not be decoded".to_string())?;
-            (url, text, quality_label(Some(best)))
-        }
-        None => (master_url.clone(), master_text, "Auto".to_string()),
-    };
+    let (variant_url, variant_text, quality) =
+        match pick_variant_for_height(&variants, quality_height) {
+            Some(best) => {
+                let url = resolve_url(&master_url, &best.uri);
+                let body = fetch_bytes(&state.api.client, &url, &headers).await?;
+                let text = decode_playlist_body(&body, &playlist_key)
+                    .ok_or_else(|| "variant playlist could not be decoded".to_string())?;
+                (url, text, quality_label(Some(best)))
+            }
+            None => (master_url.clone(), master_text, "Auto".to_string()),
+        };
     let media = parse_variant_playlist(&variant_text);
     if media.segments.is_empty() {
         return Err("variant playlist has no segments".to_string());
@@ -794,6 +903,31 @@ async fn run_download_inner(
             .await
             .map_err(|e| format!("could not write key.bin: {e}"))?;
         downloaded += key_bytes.len() as u64;
+    }
+    // 4b. Subtitle track (best-effort): a failed fetch must not fail the
+    // episode download, so errors are logged to the file log only.
+    if let Some(sub_url) = &subtitle_url {
+        match fetch_bytes(&state.api.client, sub_url, &headers).await {
+            Ok(bytes) => {
+                let ext = sub_url
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or("ass")
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or("ass");
+                let ext = if ["ass", "srt", "vtt"].contains(&ext) {
+                    ext
+                } else {
+                    "ass"
+                };
+                let name = format!("subtitle.{ext}");
+                if tokio::fs::write(folder.join(&name), &bytes).await.is_ok() {
+                    downloaded += bytes.len() as u64;
+                }
+            }
+            Err(e) => crate::log_msg(&format!("[anistation] subtitle fetch failed: {e}")),
+        }
     }
     let mut local_names: Vec<String> = Vec::with_capacity(media.segments.len());
     for (i, (_, uri)) in media.segments.iter().enumerate() {
@@ -965,5 +1099,31 @@ mod tests {
             safe_segment_name("https://cdn.example/x/%2e%2e%2fweird", 3),
             "seg-0003.ts"
         );
+    }
+    #[test]
+    fn pick_variant_for_height_respects_request() {
+        let variants = parse_master_variants(SAMPLE_MASTER);
+        assert_eq!(variants.len(), 3);
+        // 720p request -> 480p variant (highest not exceeding 720)
+        let v = pick_variant_for_height(&variants, Some(720)).unwrap();
+        assert_eq!(quality_label(Some(v)), "480p");
+        // 1080p request -> the 1080p variant
+        let v = pick_variant_for_height(&variants, Some(1080)).unwrap();
+        assert_eq!(quality_label(Some(v)), "1080p");
+        // 200p request -> smallest available (360p)
+        let v = pick_variant_for_height(&variants, Some(200)).unwrap();
+        assert_eq!(quality_label(Some(v)), "360p");
+        // no request -> best (1080p)
+        let v = pick_variant_for_height(&variants, None).unwrap();
+        assert_eq!(quality_label(Some(v)), "1080p");
+    }
+
+    #[test]
+    fn parse_quality_height_labels() {
+        assert_eq!(parse_quality_height(Some("1080p")), Some(1080));
+        assert_eq!(parse_quality_height(Some("720p")), Some(720));
+        assert_eq!(parse_quality_height(Some("360p")), Some(360));
+        assert_eq!(parse_quality_height(Some("Auto")), None);
+        assert_eq!(parse_quality_height(None), None);
     }
 }

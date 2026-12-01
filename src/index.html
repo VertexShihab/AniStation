@@ -8,32 +8,53 @@
 <script src="vendor/hls.min.js"></script>
 </head>
 <body>
+<!-- Frameless window (v0.3.0): the app draws its own titlebar, Spotify-style.
+     The title area is the drag region; the buttons are not draggable. -->
+<header id="titlebar" data-tauri-drag-region>
+  <button id="menuBtn" class="tb-btn" title="Menu" aria-label="Menu">☰</button>
+  <button id="backBtn" class="tb-btn" title="Back (Alt+Left)" aria-label="Back">‹</button>
+  <button id="fwdBtn" class="tb-btn" title="Forward" aria-label="Forward">›</button>
+  <button id="refreshBtn" class="tb-btn" title="Refresh (Ctrl+R)" aria-label="Refresh">↻</button>
+  <div class="tb-search side-search">
+    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off">
+    <div id="suggestBox" class="suggest hidden"></div>
+  </div>
+  <div class="tb-right">
+    <button id="tbAvatarBtn" class="tb-avatar" title="Your profile" aria-label="Your profile"><img id="tbAvatar" src="assets/profile.jpg" alt=""></button>
+    <div class="tb-win">
+      <button id="winMin" class="win-btn" title="Minimize" aria-label="Minimize"></button>
+      <button id="winMax" class="win-btn" title="Maximize" aria-label="Maximize"></button>
+      <button id="winClose" class="win-btn win-close" title="Close" aria-label="Close"></button>
+    </div>
+  </div>
+</header>
+
 <!-- Splash: black screen, white "A" logo while the app boots -->
 <div id="splash"><div class="splash-logo">A</div><div class="splash-name">AniStation</div></div>
 
 <div id="shell" class="hidden">
   <aside id="sidebar">
-    <div class="side-logo" id="brand"><span class="logo-mark">A</span><span class="logo-word">niStation</span></div>
-    <div class="side-search">
-      <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off">
-      <div id="suggestBox" class="suggest hidden"></div>
-    </div>
+    <div class="side-logo" id="brand"><img class="logo-img" src="assets/icon.png" alt=""><span class="logo-word">AniStation</span></div>
     <nav id="sideNav">
-      <button class="side-nav-btn active" data-nav="home"><span class="nav-ico">⌂</span> Home</button>
-      <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico">▦</span> Schedule</button>
-      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span> My List</button>
-      <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico">↓</span> Downloads</button>
-      <button class="side-nav-btn" data-nav="you"><span class="nav-ico">◉</span> You</button>
+      <button class="side-nav-btn active" data-nav="home"><span class="nav-ico">⌂</span><span class="nav-lbl">Home</span></button>
+      <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico">▦</span><span class="nav-lbl">Schedule</span></button>
+      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span><span class="nav-lbl">My List</span></button>
+      <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico">↓</span><span class="nav-lbl">Downloads</span></button>
+      <button class="side-nav-btn" data-nav="you"><span class="nav-ico">◉</span><span class="nav-lbl">You</span></button>
     </nav>
+    <div class="side-sec" id="sidePlaylists">
+      <div class="side-sec-title">My Lists</div>
+      <div id="sidePlRows"></div>
+    </div>
     <div class="side-foot">
-      <div class="side-version">AniStation Desktop v0.2.1</div>
+      <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico">⚙</span><span class="nav-lbl">Settings</span></button>
+      <div class="side-version">AniStation Desktop v0.3.1</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
 
   <main id="main">
     <header id="appbar">
-      <button id="refreshBtn" class="icon-btn" title="Refresh">↻</button>
       <span id="offlineChip" class="offline-chip hidden">Offline — showing saved data</span>
       <span id="appbarTitle"></span>
     </header>
@@ -163,6 +184,18 @@
       <div id="subBody"></div>
     </section>
   </main>
+</div>
+
+<!-- Full-window player (v0.3.1): a real dedicated player surface — opaque
+     black, fills the whole window, NO app visible behind it. #playerWrap
+     is moved here on open. -->
+<div id="playerPopup" class="player-popup hidden" role="dialog" aria-label="Player">
+  <div class="player-popup-card" id="playerPopupCard"></div>
+</div>
+
+<!-- Generic bottom sheet (v0.3.0): Download All, Add-to-list chooser. -->
+<div id="sheetOverlay" class="sheet-overlay hidden" role="dialog" aria-modal="true">
+  <div class="sheet" id="sheetBox"></div>
 </div>
 
 <!-- Mini-player: the live playerWrap is re-parented here while browsing -->

@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.1 — core: shell, settings, home, search, schedule.
+/* AniStation Desktop v0.3.1 — core: shell, settings, home, search, schedule.
  * All API traffic goes through Rust commands (api_*) so the AniStation
  * headers are attached there. Playback goes through the Rust loopback
  * HLS proxy (see player.js). MyList / history / progress / settings live
@@ -8,7 +8,10 @@ const invoke = window.__TAURI__.core.invoke;
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-["splash","shell","brand","searchInput","suggestBox","refreshBtn","offlineChip","appbarTitle",
+["splash","shell","brand","searchInput","suggestBox","offlineChip","appbarTitle",
+ "titlebar","menuBtn","backBtn","fwdBtn","refreshBtn","tbAvatarBtn","tbAvatar",
+ "sidePlaylists","sidePlRows","sideSettingsBtn","winMin","winMax","winClose",
+ "playerPopup","playerPopupCard","sheetOverlay","sheetBox",
  "view-home","view-search","view-schedule","view-details","view-mylist","view-history",
  "view-downloads","view-you","view-sub",
  "homeGenres","homeLoading","homeError","homeFeed",
@@ -73,24 +76,22 @@ function fmtBytes(n) {
   do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
   return `${v.toFixed(v >= 100 ? 0 : 2)} ${u[i]}`;
 }
-/* Dancing chibi mascot placeholder (CSS/SVG drawn — NOT the app's asset). */
-const MASCOT_SVG = `<svg class="mascot" width="92" height="92" viewBox="0 0 100 100" aria-hidden="true">
-  <circle cx="50" cy="52" r="30" fill="#ffd9c2"/>
-  <path d="M20 52 Q18 16 50 14 Q82 16 80 52 Q78 30 62 26 Q66 40 60 44 Q58 28 50 28 Q42 28 40 44 Q34 40 38 26 Q22 30 20 52Z" fill="#3a2a24"/>
-  <circle cx="38" cy="52" r="4.5" fill="#222"/><circle cx="62" cy="52" r="4.5" fill="#222"/>
-  <circle cx="39.5" cy="50.5" r="1.5" fill="#fff"/><circle cx="63.5" cy="50.5" r="1.5" fill="#fff"/>
-  <path d="M44 66 Q50 71 56 66" stroke="#b0563c" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-  <circle cx="30" cy="62" r="4" fill="#ff9db0" opacity=".55"/><circle cx="70" cy="62" r="4" fill="#ff9db0" opacity=".55"/>
-  <path d="M50 84 Q38 92 30 86 M50 84 Q62 92 70 86" stroke="#7c3aed" stroke-width="3" fill="none" stroke-linecap="round"/>
-</svg>`;
+/* Loading mascot — the REAL dancing chibi from the APK (res/CP.webp,
+ * extracted to src/assets/mascot-dance.webp; a second dance variant is
+ * mascot-dance-b.webp). The black loading screen is the app's own. */
+const MASCOT_IMG = `<img class="mascot-webp" src="assets/mascot-dance.webp" alt="" onerror="this.style.display='none'">`;
 function mascotHtml(text) {
-  return `${MASCOT_SVG}<div>${esc(text || "Loading…")}</div>`;
+  return `${MASCOT_IMG}<div>${esc(text || "Loading…")}</div>`;
 }
 function showLoading(el, text) { el.innerHTML = mascotHtml(text); el.classList.remove("hidden"); }
 function hideLoading(el) { el.classList.add("hidden"); el.innerHTML = ""; }
 
 /* image fallback chain: proxied cover -> raw cover -> proxied thumbnail
- * (TMDB) -> raw thumbnail -> hide. s4.anilist.co 403s some datacenter IPs. */
+ * (TMDB) -> raw thumbnail -> local placeholder tile (never a black hole:
+ * a failed cover must still read as a poster, v0.3.0 search fix) ->
+ * hide only if even the placeholder fails. s4.anilist.co 403s some
+ * datacenter IPs, and search results carry no thumbnailImage at all. */
+const POSTER_PLACEHOLDER = "assets/poster-placeholder.svg";
 let proxyBase = null;
 function imgUrl(u) {
   if (!u) return "";
@@ -102,10 +103,11 @@ document.addEventListener("error", (e) => {
   const step = Number(t.dataset.step || 0);
   const raw = t.dataset.raw || "";
   const fb = t.dataset.fallback || "";
+  if (t.src.includes("poster-placeholder.svg")) { t.style.visibility = "hidden"; return; }
   if (step === 0 && raw && t.src !== raw) { t.dataset.step = 1; t.src = raw; }
-  else if (step <= 1 && fb) { t.dataset.step = 2; t.src = imgUrl(fb); }
-  else if (step === 2 && fb) { t.dataset.step = 3; t.src = fb; }
-  else { t.style.visibility = "hidden"; }
+  else if (step <= 1 && fb && t.src !== imgUrl(fb)) { t.dataset.step = 2; t.src = imgUrl(fb); }
+  else if (step <= 2 && fb && t.src !== fb) { t.dataset.step = 3; t.src = fb; }
+  else { t.dataset.step = 4; t.src = POSTER_PLACEHOLDER; }
 }, true);
 
 /* ---------------- store + settings ---------------- */
@@ -119,7 +121,7 @@ const DEFAULT_SETTINGS = {
   defaultAudio: "Japanese", defaultSubLang: "English", defaultServer: "auto",
   volGestures: true, fullscreenSwipe: false, holdGesture: true, holdAction: "ff",
   doubleTapSkip: true, showSkipButton: true, autoSkip: false, autoNext: true,
-  speed: 1, volume: 1, muted: false,
+  speed: 1, volume: 1, muted: false, aspectRatio: "16:10", // VLC-style; A key cycles
   subStyle: { family: "Default", weight: "Normal", size: 100, position: 90, outline: 2,
     bgOpacity: 0, textColor: "#ffffff", outlineColor: "#000000" },
   notif: { newEpisode: true, announcements: true, appUpdates: true, test: false },
@@ -195,6 +197,8 @@ function showView(name) {
     b.classList.toggle("active", b.dataset.nav === navForView(name)));
   window.scrollTo(0, 0);
   $("main").scrollTop = 0;
+  pushNav(name);
+  setTitleView(name);
 }
 function navForView(name) {
   return { "view-home": "home", "view-schedule": "schedule", "view-mylist": "mylist",
@@ -208,14 +212,118 @@ document.querySelectorAll(".side-nav-btn").forEach((b) => {
   };
 });
 els.brand.onclick = () => { if (window.Player) Player.stopIfPlaying(); loadHome(); };
-els.refreshBtn.onclick = () => {
-  homeData = null;
-  if (currentView === "view-schedule") loadSchedule(true);
-  else if (currentView === "view-downloads") renderDownloads();
-  else if (currentView === "view-mylist") renderMyList();
-  else if (currentView === "view-you") renderYou();
-  else loadHome(true);
+/* ---------------- nav history (v0.3.0: titlebar Back, no refresh button) --- */
+const navStack = [];
+const fwdStack = []; // forward history (v0.3.1: titlebar Forward › button)
+function pushNav(name) {
+  if (navStack[navStack.length - 1] !== name) navStack.push(name);
+  fwdStack.length = 0; // a new navigation clears the forward trail
+  updateBackBtn();
+}
+function updateBackBtn() {
+  // The Back button always stays visible in the titlebar (Spotify-style);
+  // it is only dimmed when there is nowhere to go back to.
+  els.backBtn.classList.toggle("disabled", navStack.length <= 1 && !window.Player?.isPopupOpen?.());
+  els.fwdBtn.classList.toggle("disabled", fwdStack.length === 0);
+}
+function goBack() {
+  // The popup player closes first (Back = close player).
+  if (window.Player?.isPopupOpen?.()) { window.Player.closePopup(); return; }
+  if (navStack.length > 1) {
+    fwdStack.push(navStack.pop());
+    const prev = navStack[navStack.length - 1];
+    showViewSilent(prev);
+    updateBackBtn();
+  }
+}
+function goForward() {
+  if (window.Player?.isPopupOpen?.()) return;
+  if (!fwdStack.length) return;
+  const next = fwdStack.pop();
+  navStack.push(next);
+  showViewSilent(next);
+  updateBackBtn();
+}
+function showViewSilent(name) {
+  currentView = name;
+  VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
+  document.querySelectorAll(".side-nav-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.nav === navForView(name)));
+  $("main").scrollTop = 0;
+  setTitleView(name);
+}
+function setTitleView(name) {
+  // v0.3.1: the titlebar no longer shows a view label (Spotify-style bar:
+  // hamburger, nav, centered search, avatar, window controls) — kept as a
+  // no-op so showView/showViewSilent keep working unchanged.
+}
+els.backBtn.onclick = goBack;
+els.fwdBtn.onclick = goForward;
+els.refreshBtn.onclick = () => location.reload();
+els.tbAvatarBtn.onclick = () => { if (window.Player) Player.stopIfPlaying(); renderYou(); };
+els.sideSettingsBtn.onclick = () => { if (window.Player) Player.stopIfPlaying(); renderYou(); };
+/* Hamburger (v0.3.1): collapse the sidebar to icon-only, like the
+ * collapsed YouTube Music sidebar — expand again on the next press. */
+function applySidebarCollapsed() {
+  document.body.classList.toggle("sidebar-collapsed", !!store.get("as_sidebar_collapsed", false));
+}
+els.menuBtn.onclick = () => {
+  store.set("as_sidebar_collapsed", !store.get("as_sidebar_collapsed", false));
+  applySidebarCollapsed();
 };
+/* Titlebar avatar (v0.3.1): the user's own profile photo, kept in sync
+ * whenever the profile changes (renderYou calls it too). */
+window.syncTbAvatar = function () {
+  const img = els.tbAvatar;
+  if (img) img.src = settings.profile?.avatar || "assets/profile.jpg";
+};
+/* Sidebar "My Lists" (v0.3.1, YouTube Music PLAYLISTS section): one row
+ * per My List status with a live count from localStorage; clicking opens
+ * My List filtered to that status. */
+const LIST_STATUSES_SIDEBAR = ["Watching", "Plan to watch", "Completed", "On hold", "Dropped", "Rewatching"];
+window.renderSidePlaylists = function () {
+  const box = els.sidePlRows;
+  if (!box) return;
+  const list = myList();
+  const counts = {};
+  Object.values(list).forEach((it) => {
+    const s = it.listStatus || "Plan to watch";
+    counts[s] = (counts[s] || 0) + 1;
+  });
+  box.innerHTML = "";
+  LIST_STATUSES_SIDEBAR.forEach((st) => {
+    const b = document.createElement("button");
+    b.className = "side-pl-row";
+    b.innerHTML = `<span class="pl-ico">▤</span><span class="pl-lbl">${esc(st)}</span><span class="pl-count">${counts[st] || 0}</span>`;
+    b.title = `${st} — ${counts[st] || 0} title${(counts[st] || 0) === 1 ? "" : "s"}`;
+    b.onclick = () => {
+      if (window.renderMyListFiltered) renderMyListFiltered(st);
+      else renderMyList();
+    };
+    box.appendChild(b);
+  });
+};
+document.addEventListener("keydown", (e) => {
+  if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
+    e.preventDefault(); location.reload(); // refresh lives on Ctrl+R now
+  }
+});
+
+/* Frameless window controls (v0.3.0): real Tauri window APIs. */
+function currentWindow() {
+  return window.__TAURI__?.window?.getCurrentWindow?.() || null;
+}
+els.winMin.onclick = async () => { try { await currentWindow()?.minimize(); } catch { /* no window api */ } };
+els.winMax.onclick = async () => {
+  const w = currentWindow();
+  if (!w) return;
+  try {
+    await w.toggleMaximize();
+    els.winMax.classList.toggle("maximized", await w.isMaximized());
+  } catch { /* no window api */ }
+};
+els.winClose.onclick = async () => { try { await currentWindow()?.close(); } catch { window.close(); } };
 
 /* ---------------- cards ---------------- */
 function cardEl(item, extra) {
@@ -227,7 +335,8 @@ function cardEl(item, extra) {
   const score = item.averageScore ? `<span class="score">★ ${item.averageScore / 10}</span>` : "";
   const ep = item.episodeNumber ? `<span class="ep-badge"> · Ep ${item.episodeNumber}</span>` : "";
   const sub = [item.status, score, ep].filter(Boolean).join(" ");
-  d.innerHTML = `<img src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" data-fallback="${esc(item.thumbnailImage || "")}" alt="" loading="lazy">${airing}${fmt}${yr}<div class="t">${esc(titleOf(item))}</div><div class="s">${sub}</div>${extra || ""}`;
+  const fb = item.thumbnailImage || item.coverImage?.extraLarge || "";
+  d.innerHTML = `<img src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" data-fallback="${esc(fb)}" alt="" loading="lazy">${airing}${fmt}${yr}<div class="t">${esc(titleOf(item))}</div><div class="s">${sub}</div>${extra || ""}`;
   d.onclick = () => openDetails(item.anilistId);
   return d;
 }
@@ -248,18 +357,60 @@ function heroEl(item) {
   d.onclick = () => openDetails(item.anilistId);
   return d;
 }
-function sectionHead(icon, iconClass, label, onChevron) {
+/* Section header, v0.3.0 redesign: icon chip in a tinted tile, bold title,
+ * item count, and a "See all" affordance instead of a bare chevron. */
+function sectionHead(icon, iconClass, label, onChevron, count) {
   const h = document.createElement("div");
   h.className = "sec-head";
-  h.innerHTML = `<span class="${iconClass || ""}">${icon}</span><span>${esc(label)}</span>`;
+  h.innerHTML = `<span class="sec-left"><span class="sec-ico ${iconClass || ""}">${icon}</span><span class="sec-title">${esc(label)}</span>${count ? `<span class="sec-count">${count}</span>` : ""}</span>`;
   if (onChevron) {
     const c = document.createElement("button");
-    c.className = "chev"; c.textContent = "›";
+    c.className = "sec-more"; c.textContent = "See all ›";
     c.onclick = onChevron;
     h.appendChild(c);
   }
   return h;
 }
+
+/* YouTube-style card: 16:9 thumbnail, title (2 lines), meta row
+ * (score • format • year • status). Used for the catalog grids. */
+function ytCardEl(item) {
+  const d = document.createElement("div");
+  d.className = "yt-card";
+  const score = item.averageScore ? `★ ${item.averageScore / 10}` : "";
+  const meta = [score, item.format === "TV_SHORT" ? "TV Short" : item.format,
+    item.seasonYear, item.status === "RELEASING" ? "Airing" : item.status === "FINISHED" ? "Finished" : ""]
+    .filter(Boolean).join("  •  ");
+  const dur = item.duration ? fmtTime(item.duration * 60) : "";
+  const fb = item.thumbnailImage || item.coverImage?.extraLarge || "";
+  d.innerHTML = `<div class="yt-thumb"><img src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" data-fallback="${esc(fb)}" alt="" loading="lazy">${dur ? `<span class="yt-dur">${dur}</span>` : ""}${item.status === "RELEASING" ? `<span class="yt-air">Airing</span>` : ""}</div>
+    <div class="yt-title">${esc(titleOf(item))}</div>
+    <div class="yt-meta">${esc(meta)}</div>`;
+  d.onclick = () => openDetails(item.anilistId);
+  return d;
+}
+function ytGrid(items) {
+  const row = document.createElement("div");
+  row.className = "yt-grid";
+  (items || []).forEach((it) => { if (!settings.adult && it.adult) return; row.appendChild(ytCardEl(it)); });
+  return row;
+}
+
+/* Generic bottom sheet (v0.3.0): Download All, Add-to-list chooser.
+ * Returns the sheet element; callers fill it and call closeSheet(). */
+function openSheet() {
+  els.sheetBox.innerHTML = "";
+  els.sheetOverlay.classList.remove("hidden");
+  requestAnimationFrame(() => els.sheetOverlay.classList.add("open"));
+  return els.sheetBox;
+}
+function closeSheet() {
+  els.sheetOverlay.classList.remove("open");
+  setTimeout(() => els.sheetOverlay.classList.add("hidden"), 180);
+}
+els.sheetOverlay.addEventListener("click", (e) => { if (e.target === els.sheetOverlay) closeSheet(); });
+window.closeSheet = closeSheet;
+window.openSheet = openSheet;
 
 /* ---------------- home ---------------- */
 let homeData = null;
@@ -335,7 +486,7 @@ async function renderHomeFeed() {
   // 2. Watch History
   const h = historyList();
   if (h.length) {
-    feed.appendChild(sectionHead("◉", "", "Watch History", () => renderHistory()));
+    feed.appendChild(sectionHead("◉", "", "Watch History", () => renderHistory(), h.length));
     const row = document.createElement("div");
     row.className = "cards";
     h.slice(0, 10).forEach((it) => row.appendChild(historyCard(it)));
@@ -343,15 +494,15 @@ async function renderHomeFeed() {
   }
   // Genre filter: only the grids filter (heroes stay put)
   if (homeGenreFilter !== "All") {
-    feed.appendChild(sectionHead(ICO.flame, "flame", homeGenreFilter));
+    feed.appendChild(sectionHead(ICO.flame, "flame", homeGenreFilter, null, null));
     const row = document.createElement("div");
-    row.className = "cards";
+    row.className = "yt-grid";
     row.innerHTML = `<div class="loading">Filtering…</div>`;
     feed.appendChild(row);
     try {
       const res = await invoke("api_search_adv", { query: "", page: 1, filters: { genres: [homeGenreFilter] } });
       row.innerHTML = "";
-      (res.results || []).forEach((it) => row.appendChild(cardEl(it)));
+      (res.results || []).forEach((it) => { if (!settings.adult && it.adult) return; row.appendChild(ytCardEl(it)); });
       if (!res.results?.length) row.innerHTML = `<span class="muted">No results for ${esc(homeGenreFilter)}.</span>`;
     } catch {
       row.innerHTML = `<span class="muted">Could not filter by genre.</span>`;
@@ -359,23 +510,17 @@ async function renderHomeFeed() {
     if (recent[1]) feed.appendChild(heroEl(recent[1]));
     return;
   }
-  // 3. Trending
+  // 3. Trending — YouTube-style grid (v0.3.0)
   if (trending.length) {
-    feed.appendChild(sectionHead(ICO.flame, "flame", "Trending"));
-    const row = document.createElement("div");
-    row.className = "cards";
-    trending.forEach((it) => row.appendChild(cardEl(it)));
-    feed.appendChild(row);
+    feed.appendChild(sectionHead(ICO.flame, "flame", "Trending", () => { els.fltSort.value = "TRENDING_DESC"; doSearch("", 1); }, trending.length));
+    feed.appendChild(ytGrid(trending));
   }
   // 4. Hero = recent[1]
   if (recent[1]) feed.appendChild(heroEl(recent[1]));
-  // 5. Popular
+  // 5. Popular — YouTube-style grid (v0.3.0)
   if (popular.length) {
-    feed.appendChild(sectionHead(ICO.heart, "heart", "Popular"));
-    const row = document.createElement("div");
-    row.className = "cards";
-    popular.forEach((it) => row.appendChild(cardEl(it)));
-    feed.appendChild(row);
+    feed.appendChild(sectionHead(ICO.heart, "heart", "Popular", () => { els.fltSort.value = "POPULARITY_DESC"; doSearch("", 1); }, popular.length));
+    feed.appendChild(ytGrid(popular));
   }
   // 6. Remaining recent[] as hero cards
   recent.slice(2).forEach((it) => feed.appendChild(heroEl(it)));
@@ -435,6 +580,9 @@ els.searchInput.addEventListener("input", () => {
 });
 els.searchInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
+    // Cancel the pending suggestion fetch, or it re-opens the dropdown
+    // after the search view loads (v0.3.0 search fix).
+    clearTimeout(suggestTimer);
     els.suggestBox.classList.add("hidden");
     doSearch(els.searchInput.value.trim(), 1);
   }
@@ -669,6 +817,9 @@ async function ensureProxyBase() {
 }
 (async function boot() {
   applyAppearance();
+  applySidebarCollapsed();
+  renderSidePlaylists();
+  syncTbAvatar();
   Subs.applySubtitleStyle(settings.subStyle);
   renderSearchGenreChips();
   renderRecentSearches();

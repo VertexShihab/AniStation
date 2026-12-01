@@ -1,9 +1,10 @@
-/* AniStation Desktop v0.2.1 — details page.
- * Player sits at the TOP of this page (inline, YouTube-style) — the
- * episode plays above the tabs, not on a separate screen. Tabs:
- * Episodes / Watch order / More like this. Characters + Relations rows
- * below the tabs (the details API returns them; the video never
- * scrolled that far, the APK data has them). */
+/* AniStation Desktop v0.3.1 — details page.
+ * v0.3.0: the player is a POPUP overlay (player.js), not inline here —
+ * Watch / episode rows open the popup. Tabs: Episodes / Watch order /
+ * More like this. Characters + Relations rows below the tabs (the
+ * details API returns them; the video never scrolled that far, the
+ * APK data has them). "Add to list" opens the status chooser sheet;
+ * "Download" opens the Download All sheet (no ads on desktop). */
 (function () {
   let currentDetails = null;
   let currentType = "sub";
@@ -40,7 +41,11 @@
     elsD.detailsError.classList.add("hidden");
     showLoading(elsD.detailsLoading, "Loading…");
     invoke("api_details", { id: String(anilistId) })
-      .then((d) => renderDetails(d))
+      .then((d) => {
+        renderDetails(d);
+        // Prefetch episode 1 (servers + sources) so Watch opens fast.
+        if (window.Player?.prefetch) Player.prefetch(d, 1, "sub");
+      })
       .catch((e) => {
         hideLoading(elsD.detailsLoading);
         elsD.detailsError.textContent = "Could not load details: " + e;
@@ -115,10 +120,54 @@
     elsD.bulkTo.max = counts.sub || counts.dub || 1;
   }
 
+  const LIST_STATUSES = ["Watching", "Plan to watch", "Completed", "On hold", "Dropped", "Rewatching"];
   function updateMyListBtn() {
     if (!currentDetails) return;
-    const saved = !!myList()[currentDetails.anilistId];
-    elsD.dMyList.textContent = saved ? "✓ In your list" : "Add to list";
+    const saved = myList()[currentDetails.anilistId];
+    elsD.dMyList.textContent = saved ? `✓ ${saved.listStatus || "In your list"}` : "Add to list";
+  }
+  /* Add-to-list chooser sheet (v0.3.0): pick which list, like the phone
+   * app's status chips — the details page used to have no way to choose. */
+  function openListChooser() {
+    if (!currentDetails) return;
+    const box = window.openSheet();
+    const list = myList();
+    const id = currentDetails.anilistId;
+    const current = list[id]?.listStatus || null;
+    box.innerHTML = `<div class="sheet-head"><div class="sheet-title">Save to list</div>
+      <button class="sheet-x" id="lcClose" aria-label="Close">✕</button></div>
+      <div class="sheet-sub">${esc(titleOf(currentDetails))}</div>
+      <div class="status-list"></div>
+      ${current ? `<button class="btn pill danger block" id="lcRemove">Remove from My List</button>` : ""}`;
+    const wrap = box.querySelector(".status-list");
+    LIST_STATUSES.forEach((st) => {
+      const b = document.createElement("button");
+      b.className = "status-row" + (current === st ? " active" : "");
+      b.innerHTML = `<span>${esc(st)}</span>${current === st ? `<span class="status-check">✓</span>` : ""}`;
+      b.onclick = () => {
+        const l = myList();
+        l[id] = { anilistId: id, malId: currentDetails.malId, title: titleOf(currentDetails),
+          coverImage: currentDetails.coverImage, averageScore: currentDetails.averageScore,
+          format: currentDetails.format, status: currentDetails.status, listStatus: st };
+        store.set("as_mylist", l);
+        updateMyListBtn();
+        if (window.renderSidePlaylists) renderSidePlaylists();
+        closeSheet();
+        toast(`Saved to ${st}`);
+      };
+      wrap.appendChild(b);
+    });
+    box.querySelector("#lcClose").onclick = () => closeSheet();
+    const rm = box.querySelector("#lcRemove");
+    if (rm) rm.onclick = () => {
+      const l = myList();
+      delete l[id];
+      store.set("as_mylist", l);
+      updateMyListBtn();
+      if (window.renderSidePlaylists) renderSidePlaylists();
+      closeSheet();
+      toast("Removed from My List");
+    };
   }
   elsD.dWatch.onclick = () => {
     const counts = epCounts();
@@ -126,20 +175,7 @@
     if (ep > 0) playEpisode(ep);
     else toast("No episodes available yet.");
   };
-  elsD.dMyList.onclick = () => {
-    if (!currentDetails) return;
-    const list = myList();
-    const id = currentDetails.anilistId;
-    if (list[id]) { delete list[id]; toast("Removed from My List"); }
-    else {
-      list[id] = { anilistId: id, malId: currentDetails.malId, title: titleOf(currentDetails),
-        coverImage: currentDetails.coverImage, averageScore: currentDetails.averageScore,
-        format: currentDetails.format, status: currentDetails.status, listStatus: "Plan to watch" };
-      toast("Added to My List");
-    }
-    store.set("as_mylist", list);
-    updateMyListBtn();
-  };
+  elsD.dMyList.onclick = () => openListChooser();
   function likeState() {
     return store.get(`as_likes_${currentDetails?.anilistId}`, { like: false, dislike: false });
   }
@@ -275,14 +311,112 @@
     if (!e.target.closest("#kebabMenu") && !e.target.closest(".kebab")) els.kebabMenu.classList.add("hidden");
   });
 
-  /* bulk download: episode-range picker + queue, skips already-downloaded */
-  elsD.dBulkDl.onclick = () => {
+  /* Download All sheet (v0.3.0): mirrors the phone app's sheet —
+   * Server / Audio / Subtitle pickers, Internal/External location,
+   * quality pills, episode range. Downloads are free on desktop. */
+  const DL_PROVIDERS = ["auto", "mimi", "shiro", "kuro", "punch", "sora", "poko"];
+  const DL_QUALITIES = ["1080p", "720p", "360p"];
+  async function openDownloadAllSheet() {
     const counts = epCounts();
     if ((counts.sub + counts.dub) === 0) { toast("No episodes to download yet."); return; }
-    elsD.bulkBox.classList.toggle("hidden");
-    elsD.bulkTo.max = counts[currentType];
-    if (Number(elsD.bulkTo.value) > counts[currentType]) elsD.bulkTo.value = counts[currentType];
-  };
+    const box = window.openSheet();
+    const maxEp = counts.sub || counts.dub || 1;
+    let provider = "auto";
+    let audio = counts.sub > 0 ? "sub" : "dub";
+    let subtitle = "English";
+    let quality = "1080p";
+    let location = "internal";
+    let dirPath = "";
+    try { dirPath = (await invoke("get_download_dir")).dir || ""; } catch { /* show blank */ }
+    box.innerHTML = `<div class="sheet-head"><div class="sheet-title">Download all</div>
+      <button class="sheet-x" id="dlClose" aria-label="Close">✕</button></div>
+      <div class="sheet-anime"><img src="${esc(imgUrl(coverOf(currentDetails)))}" data-raw="${esc(coverOf(currentDetails))}" alt="">
+      <div><div class="sheet-anime-title">${esc(titleOf(currentDetails))}</div>
+      <div class="sheet-sub">${maxEp} episode${maxEp > 1 ? "s" : ""} available</div></div></div>
+      <div class="sheet-row"><span class="sheet-label">Server</span><span class="pill-row" id="dlServers"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Audio</span><span class="pill-row" id="dlAudio"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Subtitle</span><span class="pill-row" id="dlSubs"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Quality</span><span class="pill-row" id="dlQuality"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Location</span><span class="pill-row" id="dlLoc"></span></div>
+      <div class="sheet-path" id="dlPath">${esc(dirPath)}</div>
+      <div class="sheet-row hidden" id="dlCustomRow"><input id="dlCustomPath" type="text" placeholder="Custom folder path…" value="${esc(dirPath)}"><button class="btn small" id="dlCustomApply">Apply</button></div>
+      <div class="sheet-row"><span class="sheet-label">Episodes</span><span class="range-row"><label>Ep <input id="dlFrom" type="number" min="1" max="${maxEp}" value="1"></label>–<label>Ep <input id="dlTo" type="number" min="1" max="${maxEp}" value="${maxEp}"></label></span></div>
+      <div class="sheet-note">Free on desktop — no ads, no unlock.</div>
+      <div class="sheet-actions"><button class="btn pill block" id="dlCancel">Close</button>
+      <button class="btn pill white block" id="dlGo">Download</button></div>`;
+    const pillRow = (el, options, current, onPick, disabled) => {
+      options.forEach((opt) => {
+        const b = document.createElement("button");
+        b.className = "mini-pill" + (current === opt ? " active" : "");
+        b.textContent = opt === "auto" ? "Auto" : opt;
+        b.disabled = !!(disabled && disabled(opt));
+        b.onclick = () => {
+          el.querySelectorAll(".mini-pill").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+          onPick(opt);
+        };
+        el.appendChild(b);
+      });
+    };
+    pillRow(box.querySelector("#dlServers"), DL_PROVIDERS, provider, (v) => { provider = v; });
+    pillRow(box.querySelector("#dlAudio"), ["sub", "dub"], audio, (v) => {
+      audio = v;
+      const n = epCounts()[v];
+      box.querySelector("#dlTo").max = n;
+      if (Number(box.querySelector("#dlTo").value) > n) box.querySelector("#dlTo").value = n;
+    }, (v) => epCounts()[v] === 0);
+    pillRow(box.querySelector("#dlSubs"), ["English", "Japanese", "Off"], subtitle, (v) => { subtitle = v; });
+    pillRow(box.querySelector("#dlQuality"), DL_QUALITIES, quality, (v) => { quality = v; });
+    pillRow(box.querySelector("#dlLoc"), ["internal", "external"], location, async (v) => {
+      location = v;
+      const row = box.querySelector("#dlCustomRow");
+      if (v === "internal") {
+        row.classList.add("hidden");
+        try { const r = await invoke("reset_download_dir"); box.querySelector("#dlPath").textContent = r.dir; } catch { /* keep */ }
+      } else {
+        row.classList.remove("hidden");
+      }
+    });
+    box.querySelector("#dlCustomApply").onclick = async () => {
+      const next = box.querySelector("#dlCustomPath").value.trim();
+      if (!next) { toast("Enter a folder path first."); return; }
+      try {
+        const r = await invoke("set_download_dir", { path: next });
+        box.querySelector("#dlPath").textContent = r.dir;
+        toast("Download folder updated");
+      } catch (e) { toast("Could not use that folder: " + e); }
+    };
+    box.querySelector("#dlClose").onclick = () => closeSheet();
+    box.querySelector("#dlCancel").onclick = () => closeSheet();
+    box.querySelector("#dlGo").onclick = async () => {
+      const from = Math.max(1, Number(box.querySelector("#dlFrom").value) || 1);
+      const to = Math.max(from, Number(box.querySelector("#dlTo").value) || from);
+      const prov = provider === "auto" ? preferredProvider() : provider;
+      closeSheet();
+      let already = [];
+      try {
+        const list = await invoke("dl_list");
+        already = (list || []).filter((d) => d.anilistId === currentDetails.anilistId && d.type_ === audio && d.status === "done").map((d) => d.episode);
+      } catch { /* queue everything */ }
+      const queue = [];
+      for (let ep = from; ep <= to; ep++) if (!already.includes(ep)) queue.push(ep);
+      if (!queue.length) { toast("Those episodes are already downloaded."); return; }
+      let started = 0;
+      for (const ep of queue) {
+        try {
+          await invoke("dl_start", {
+            anilistId: currentDetails.anilistId, malId: currentDetails.malId || 0,
+            episode: ep, type: audio, provider: prov,
+            title: titleOf(currentDetails), cover: coverOf(currentDetails),
+            quality, subtitleLang: subtitle === "Off" ? null : subtitle,
+          });
+          started++;
+        } catch (err) { console.warn("download-all failed ep", ep, err); }
+      }
+      showDownloadConfirm({ count: started, total: queue.length, quality, provider: prov, audio });
+    };
+  }
+  elsD.dBulkDl.onclick = () => openDownloadAllSheet();
   elsD.bulkCancel.onclick = () => elsD.bulkBox.classList.add("hidden");
   elsD.bulkStart.onclick = async () => {
     const from = Math.max(1, Number(elsD.bulkFrom.value) || 1);
@@ -309,13 +443,33 @@
     toast(`Bulk download queued — track progress in Downloads`);
   };
 
+  /* Confirmation animation after Download All starts: a drawn checkmark
+   * (SVG stroke animation) + a short summary. No ads, no unlock step. */
+  function showDownloadConfirm({ count, total, quality, provider, audio }) {
+    const ov = document.createElement("div");
+    ov.className = "confirm-overlay";
+    ov.innerHTML = `<div class="confirm-card">
+      <svg class="confirm-check" viewBox="0 0 52 52" aria-hidden="true">
+        <circle cx="26" cy="26" r="24" fill="none"/>
+        <path fill="none" d="M14 27l8 8 16-17"/>
+      </svg>
+      <div class="confirm-title">Download started</div>
+      <div class="confirm-sub">${count} of ${total} episode${total > 1 ? "s" : ""} queued · ${esc(quality)} · ${esc(provider)} · ${audio === "sub" ? "Subtitled" : "Dubbed"}</div>
+      <div class="confirm-actions"><button class="btn pill white" id="cfView">View downloads</button>
+      <button class="btn pill" id="cfDone">Done</button></div></div>`;
+    document.body.appendChild(ov);
+    requestAnimationFrame(() => ov.classList.add("show"));
+    const close = () => ov.remove();
+    ov.querySelector("#cfDone").onclick = close;
+    ov.querySelector("#cfView").onclick = () => { close(); renderDownloads(); };
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+  }
+
   /* play */
   function playEpisode(ep) {
     currentEp = ep;
     if (!window.Player) return;
     Player.open({ details: currentDetails, episode: ep, type: currentType });
-    // scroll the player into view
-    els.playerSlot.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function showDetails() {
     showView("view-details");

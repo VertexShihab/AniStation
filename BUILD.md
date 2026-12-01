@@ -4,6 +4,288 @@ Tauri v2 (Rust) desktop app for AniStation (Android v3.5.1), built from the
 APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 `API_MAP.md`). **Local source only — no GitHub repo, no Drive upload.**
 
+## Status: v0.3.1 round-2 (2026-12-02, local only — version still 0.3.0 in code)
+
+Round-2 fixes from `../anistation/USER_FEEDBACK_2026-12-02_2.md` (user's
+second screenshot review, "ss dekhe bujhtechi aro kaj baki wait"). All 7
+items done; **no push, no tag, no CI, no upload** (parent handles that).
+
+- **Player — real dedicated surface (#1, priority):** the v0.3.0 popup
+  showed the app dimmed behind/around the video (backdrop + inset card).
+  Now `.player-popup` is `inset: 0`, opaque `#000`, no backdrop, no app
+  visible behind it at all; the card is 100%×100%, no radius/shadow.
+  Bigger/cleaner controls (`.p-btn` 44px, `.p-big` 78px, `.p-side` 56px,
+  `.p-center` gap 40px), top bar with back ‹, real APK icon, title +
+  "Episode N · Subtitled/Dubbed · provider" sub-line, mini/CC/gear.
+  Verified: `screenshots/v3-1-08-player.png` (full-window video, chrome
+  auto-hidden), `v3-1-09-player-chrome.png` (chrome woken, resume 6:23).
+- **Player settings = CENTERED popup (#2):** the gear sheet is now a
+  centered card (`.p-sheet`: `left/top 50%`, `translate(-50%,-50%)`,
+  `min(520px, calc(100% - 32px))`, radius 20px, border) with backdrop +
+  header + ✕ close — same visual style as the Download All sheet.
+  Quality / Audio / Server pills / Aspect pills / Download / Speed /
+  Auto Skip / Auto Next / Subtitles / diagnostics row. Verified
+  centered (card x 420–935, y 109–751 on 1360×860: 109px top = 109px
+  bottom): `screenshots/v3-1-27-settings-sheet.png`.
+- **Download All sheet CENTERED (#3):** was stuck to the bottom
+  (`.sheet-overlay` `align-items: flex-end`); now true centering
+  (`align-items: center`, `.sheet` radius 20px). Measured in the PNG:
+  card x 434–925, y 109–751 — 109px above = 109px below.
+  `screenshots/v3-1-06-download-sheet.png`,
+  `v3-1-06b-sheet-recheck.png`.
+- **Title bar — Spotify-style (#4):** 48px bar: hamburger ☰ (collapses
+  sidebar), Back ‹, Forward › (new `fwdStack` + `goForward()`), refresh
+  ↻ (Ctrl+R still works), CENTERED search bar (moved from the sidebar,
+  suggestions dropdown under it), profile avatar (opens You), min/max/
+  close. Frameless + drag region + window controls untouched
+  (`capabilities/default.json` intact). Verified: Back → Home +
+  Forward → Details (`v3-1-50-back-home.png`, `v3-1-51-fwd-details.png`),
+  refresh reloads to Home (`v3-1-52-refresh.png`), search from the
+  titlebar (`v3-1-03-search-type.png`, `v3-1-04-search-results.png`).
+- **Sidebar — YouTube Music style (#5):** real APK icon + "AniStation"
+  logo at top, nav Home/Schedule/My List/Downloads/You, "MY LISTS"
+  section with the 6 My List statuses as playlist-like rows (live counts
+  from localStorage, click opens My List filtered to that status),
+  Settings at the bottom. Hamburger collapses to icon-only 76px
+  (persisted `as_sidebar_collapsed`) and expands again. Verified:
+  expanded `v3-1-00-boot.png`, collapsed clean (no tooltip overlap)
+  `v3-1-55-sidebar-collapsed-clean.png`, expanded again
+  `v3-1-56-sidebar-expanded.png`; Watching row → My List filtered
+  `v3-1-53-side-watching.png`; avatar → You
+  `v3-1-54-avatar-you.png`.
+- **v0.3.0 fixes intact (#6):** no emoji anywhere (SVG/text glyphs
+  only), no console window on Windows (`windows_subsystem` in main.rs),
+  frameless window, prefetch fast playback, search placeholder fallback,
+  My List chooser. Static checks: `node --check` on all 8 JS files,
+  `cargo check` / `clippy` 0 warnings / `fmt` clean / `cargo test`
+  26 passed, 0 failed, 2 ignored; no `console.log` in app JS.
+
+### Fullscreen — the "Press Esc again" toast, investigated and removed
+
+F toggles TRUE fullscreen (video fills the window, no chrome:
+`v3-1-10-fullscreen.png`, `v3-1-12-fs2.png`) and F again returns to
+windowed (`v3-1-11-after-fullscreen.png`). But every F-exit showed the
+"Press Esc again to go back" toast, which was only meant for a genuine
+Esc exit. Root cause, proven by instrumentation (debug toasts in
+`v3-1-21`–`v3-1-42`): **this VM's WebKitGTK consumes the F key while
+in fullscreen — the page never sees its keydown OR its keyup**
+(a keyup probe toast never appeared), so the browser itself exits
+fullscreen on F. The exit event then arrives with `fsLeaving=false`,
+`fsWas=true`, and `dt` (ms since the last toggle) = time since the
+ENTRY toggle (4692 ms in one run, 1108 ms in another) — no in-page
+signal can tell an F-exit from an Esc-exit, so the hint cannot be
+implemented correctly here. Flag-based (`fsLeaving`), timestamp-based
+(1500 ms), and delayed re-check fixes were all tried and all failed
+for the same reason. **Fix: the hint toast is removed.** The flows
+themselves are verified and correct: F enter/exit with no toast
+(`v3-1-43-fs-exit-final.png`), Esc exits fullscreen with no toast
+(`v3-1-44-esc-exit-final.png`), Esc again closes the player to details
+(`v3-1-45-esc-close-final.png`, also `v3-1-25`/`v3-1-26`).
+`toggleFullscreen` / `stop()` / the Escape case now branch on a
+toggle-authoritative `fsOn` flag instead of `document.fullscreenElement`
+(which can read null while fullscreen is active in this WebKitGTK);
+the `fullscreenchange` handler only syncs `fsOn` and the button state.
+On real Windows (WebView2) the F keydown reaches the page normally, so
+the hint could be re-added there — it is non-essential here because the
+fullscreen exit itself is visible feedback.
+
+### Shortcuts in fullscreen — verified
+
+Space/K pause (time frozen 11:16 across two shots,
+`v3-1-18-fs-space.png` / `v3-1-19-fs-space2.png`), M mute (muted
+speaker icon in the same shots), A aspect cycle ("Aspect ratio 4:3"
+toast + 4:3 badge, `v3-1-28-fs-aspect.png`), B sub→dub reload
+("Episode 1 · Dubbed · mimi", duration 23:20 → 23:54,
+`v3-1-29-fs-subdub.png`). Mini-player: ▣ in the top bar re-parents the
+live playerWrap to a 380px corner player, playback continues while
+browsing (0:20 → 0:35, `v3-1-48-mini.png`); ✕ closes it and stops
+playback (`v3-1-49-mini-closed.png`). Note: the bottom-bar ▣ is
+Picture-in-Picture, not mini-player — WebKitGTK on this VM has no
+`video.requestPictureInPicture` (toast "Picture-in-picture
+unavailable", `v3-1-47-mini.png`); PiP is expected to work on Windows.
+
+### Verification gotchas (round-2 additions)
+
+- A fullscreen exit flashes the whole window black for <1 s while
+  WebKitGTK repaints (`v3-1-34-dbg2-exit.png` is a pure-black frame
+  taken 0.3 s after F-exit); screenshots taken ≥1 s after the exit are
+  normal. Not an app bug.
+- `import` can take ~3 s under load; toast screenshots must be timed
+  against the toast's own duration (2200 ms), not the exec duration.
+- Debug screenshots from the toast investigation (`v3-1-21`–`v3-1-42`)
+  are kept in `screenshots/`; the debug toasts themselves are removed
+  from the code.
+
+## Status: v0.3.0 — rebuild from the user's PC test of v0.2.0 (2026-12-02)
+
+All 16 feedback items from `../anistation/USER_FEEDBACK_2026-12-02.md`
+addressed; **local source only — no push, no tag, no CI, no upload**
+(the user turned the build workflow OFF; he will say when to build).
+
+- **Frameless window (#15):** `decorations: false` in `tauri.conf.json`;
+  custom in-app titlebar (drag region, real APK icon, Back button, view
+  label, circular CSS-drawn min / max / close — line, square outline,
+  restore = two overlapping squares, X; close hovers red). Window controls
+  use the Tauri window API — **Close verified working on the VM** (app
+  exits cleanly); the buttons needed a capabilities fix to work at all
+  (see Verification log: the project had no `capabilities/` file, so
+  Tauri's ACL denied the window commands until
+  `src-tauri/capabilities/default.json` was added). Maximize's restore
+  glyph flip is not provable under WM-less Xvfb (window already fills
+  the screen); on Windows it works through the same permitted API path.
+- **No native title bar, no console window (#9):**
+  `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`
+  at the crate root of `main.rs`; all `println!`/`eprintln!` removed from
+  Rust — logs go to `temp_dir()/anistation-desktop.log` only (the
+  auth-register 400, a known server-body limitation, is file-logged and
+  never shown to the user).
+- **Real APK icon (#7):** launcher icon extracted from the APK (adaptive
+  icon: white background vector + black squircle with white "A" cut out,
+  rendered at 1024) — now `src-tauri/icons/icon.png` + `icon.ico` (exe /
+  installer / window icon) and `src/assets/icon.png` (titlebar + sidebar).
+  **Real loading animation (#3):** the APK's animated WebP mascot
+  (blonde chibi girl, school uniform, red backpack — `res/CP.webp`,
+  720×720, 77 frames, 2.31 s loop) copied to
+  `src/assets/mascot-dance.webp` (a second variant kept as
+  `mascot-dance-b.webp`); splash stays black + white "A", and the mascot
+  dances on every loading state (home / search / schedule / details).
+- **Home, YouTube-style (#1, #13):** hero/shorts-style cards kept; catalog
+  sections now use a denser YouTube grid (16:9 thumb, duration badge,
+  Airing pill, 2-line title, meta row ★ score · format · year · status).
+  Section headers redesigned (icon tile + bold title + count pill +
+  "See all ›" — Trending/Popular See-all opens a sorted browse view).
+- **Popup player (#4, #10):** the player is now a dedicated popup overlay
+  over the app (backdrop click closes, back returns to details), NOT the
+  mobile inline-in-details style. AniFam layout restyled to AniStation +
+  mini-player (hides the popup, restores it on exit). VLC-like shortcuts,
+  all shown in the settings sheet and in Player settings: **M** mute,
+  **B** sub/dub toggle (reloads servers for the other track), **F**
+  fullscreen, **A** cycles aspect ratio — **16:10 (default)**, 16:9, 4:3,
+  21:9, 1:1, 5:4 — as real video sizing (wrap aspect-ratio + label
+  button), plus Space/K, arrows, C, N/P, Esc, Ctrl+R, Alt+←. Settings
+  sheet keeps Quality / Audio track / Server / Download / Playback speed
+  / Auto Skip / Auto Next / Subtitles, and now shows a diagnostics row
+  ("Stream started in Xs · server Y") and the shortcuts list.
+- **Slow playback (#5) — measured on the VM:** time-to-first-frame
+  (Watch click → first video frame, in-app diagnostics):
+  **5.2 s with the details-page prefetch** (servers+sources fetched while
+  the user reads the details page, 200 s cache) vs **8.4 s without it**
+  (full servers+sources round-trips after the click). The prefetch saves
+  ~3 s — curl confirms the components (servers ~1.5 s, sources ~1.2 s
+  from this VM). `startFragPrefetch: true` also set on the HLS config.
+  v0.2.0 had no prefetch and no instrumentation, so there is no measured
+  v0.2.0 number — 8.4 s is the measured no-prefetch figure for the same
+  flow. These are VM numbers (software rendering, slow egress); a real PC
+  should be faster.
+- **Download All sheet (#2):** like the phone reference — Server pills
+  (Auto/mimi/shiro/kuro/punch/sora/poko), Audio sub/dub, Subtitle
+  English/Japanese/Off, Quality 1080p/720p/360p, Location
+  Internal/External (+ custom path), episode range, "Free on desktop —
+  no ads, no unlock.", Close + Download. Quality picks the highest
+  variant not exceeding the request; the matching subtitle track is saved
+  alongside. After starting, an animated confirmation overlay (SVG
+  checkmark draw) shows "Download started — N of M episodes queued ·
+  quality · provider · audio" with View downloads / Done. **No ads.**
+- **My List chooser (#11):** "Add to list" opens a "Save to list" sheet
+  (Watching / Plan to watch / Completed / On hold / Dropped / Rewatching
+  / Remove from My List); the button then shows "✓ Watching".
+- **Search bug (#12) — reproduced and fixed:** "naruto" returned 18
+  results, but every cover was invisible — `s4.anilist.co` returns 403
+  on the VM IP (direct and via the Rust `/img` proxy, same egress IP),
+  and the old image-error handler's final step was `visibility: hidden`,
+  so each 225 px poster area was pure black on a black page and the
+  results looked absent. Fix: new `src/assets/poster-placeholder.svg`
+  (dark tile, white "A") as the final fallback (never a black hole);
+  cards fall back to `coverImage.extraLarge` when no `thumbnailImage`
+  exists; image slots got a dark gradient background; `#main` got
+  `overflow-x: hidden` so a stray wide child can never leave only a
+  horizontal scrollbar; card pills moved to top-based positions; the
+  suggestions-dropdown race on Enter was fixed. The user's own PC home
+  screenshot also shows a failed cover, so cover failures happen for him
+  too — the placeholder now covers them everywhere.
+- **Back button (#14):** the ↻ refresh button is gone; a Back button sits
+  in the titlebar (nav stack, Alt+← also works). Refresh lives on Ctrl+R.
+- **No emoji (#6):** still zero — all new UI uses SVG or plain text
+  glyphs (v0.2.1 rule kept).
+- **Details empty player box (found during verification):** the idle
+  player wrap used to render as a black box at the top of the details
+  page; `#playerSlot { display: none; }` — the slot is now only a hidden
+  parking spot and the player appears only as the popup.
+
+### Verification log — v0.3.0 on the VM (Xvfb :99, 1360×860, 2026-12-02)
+
+`cargo fmt --check` clean, `cargo clippy --all-targets` 0 warnings,
+`cargo test` 26 passed / 0 failed / 2 ignored (live API), `node --check`
+on all JS files clean, no `console.log` left in `src/`. Screenshots
+`screenshots/v3-*.png`.
+
+- Home (dark, YouTube grid, hero, Watch History, Trending + See all):
+  `v3-01-home.png`, `v3-20b-loaded.png`. Splash (black + white "A"):
+  `v3-20-loading.png`. Mascot dancing on the Schedule loading state:
+  `v3-21-schedule-loading.png`.
+- Search "naruto" fixed (placeholder tiles, pills, titles/scores):
+  `v3-02-search-fixed.png`, `v3-17-back.png`.
+- Details (no empty player box): `v3-03-details.png`, `v3-16-details2.png`.
+- My List chooser + "✓ Watching" + toast: `v3-04-mylist-chooser.png`,
+  `v3-04b-saved.png`.
+- Download All sheet + confirmation overlay: `v3-05-download-sheet.png`,
+  `v3-06-download-confirm.png`. The NARUTO ep 1 1080p download queued
+  from it was verified running (152 MB / 276 segments in
+  `~/Downloads/AniStation/20-1-sub/`); Downloads page lists it
+  (`v3-22-downloads.png`, `v3-22b-downloads.png`).
+- Popup player playing NARUTO ep 1 sub (mimi): `v3-05-player.png`
+  (0:36), `v3-09c-playing.png` (3:41), `v3-11-watch2.png` (4:07).
+  Chrome + settings sheet: `v3-05b-player-chrome.png`,
+  `v3-06-player-settings.png`, `v3-06b-sheet-scrolled.png` (diagnostics
+  "Stream started in 5.2s · server mimi" with prefetch;
+  `v3-10-diag-noprefetch.png` shows 8.4s without it).
+- Shortcuts verified live: **A** 16:10 → 16:9 (toast + button label,
+  `v3-12-aspect.png`); **B** sub → dub (title "(dub)", stream reloads,
+  `v3-13-subdub.png`); **M** mute (muted speaker icon,
+  `v3-14-mute.png`); **F** fullscreen fills the window, Esc exits
+  (`v3-15-fullscreen.png`, `v3-15b-after-fs.png`); Esc closes the sheet,
+  then the popup, back to details.
+- Titlebar Back (details → search): `v3-17-back.png`. **Window controls —
+  real bug found and fixed during verification:** the min / max / close
+  buttons are wired in `app.js` (`getCurrentWindow()` + `minimize()` /
+  `toggleMaximize()` / `close()`), but the clicks did nothing — the project
+  had **no `src-tauri/capabilities/` file**, so Tauri's ACL only applied
+  the built-in `core:default`, whose `core:window:default` set is
+  read-only (it allows `is-maximized` etc. but NOT `close` / `minimize` /
+  `maximize` / `toggle-maximize`); the calls were denied and the
+  `catch` swallowed them. Fix: added
+  `src-tauri/capabilities/default.json` (`core:default` +
+  `core:window:allow-close/minimize/maximize/unmaximize/toggle-maximize/is-maximized`,
+  window `main`), rebuilt the debug binary, and re-tested — **Close now
+  exits the app cleanly** (process + window gone after the click).
+  Maximize's glyph did NOT flip to the restore icon on this VM: the
+  window already fills the 1360×860 Xvfb screen and Xvfb has no window
+  manager, so `isMaximized()` stays false and the `.maximized` class is
+  not applied — a VM limitation, not a code failure; on Windows (real WM)
+  maximize/restore works through the same now-permitted API path.
+  Minimize likewise uses the same permitted path; true minimize/restore
+  needs a real WM.
+- **VM web-process crash (not an app bug, noted for the record):** after
+  ~1.5 h of heavy video playback the WebKitGTK web process died (no
+  `WebKitWebProcess` in `ps`, network process still alive, window white,
+  reload fetched `index.html` but nothing painted). The first window-
+  control "failures" were measured against that dead page and were
+  invalid — after relaunching, hover works (close button turns red) and
+  Close works. If the user's PC ever shows a white window, restarting
+  the app fixes it; it is a WebKitGTK/Xvfb stability matter, not the app
+  logic.
+- VM-only notes: `s4.anilist.co` covers 403 on the VM IP (placeholder
+  tiles cover it); mimi `.vtt` subtitles intermittently 403 on the VM
+  (toast shown, playback continues; shiro `.ass` fine — same as v0.2.0);
+  the black/white tooltip box under hovered controls is the WebKitGTK
+  native tooltip rendering black-on-black under themeless Xvfb (same as
+  the v0.2.1 note), not a real bug. **Verification gotcha worth
+  remembering:** screenshots are 1360×860 but eyeballing coordinates
+  from the scaled view runs ~70 px short on X — measure button positions
+  from the PNG pixels (PIL) before clicking, or clicks land on the wrong
+  pill (that is how the "Add to list" click first looked like it opened
+  the player — it had actually hit Watch).
+
 ## Status: v0.2.0 — full-app rebuild from the real app (2026-12-01)
 
 - Sidebar app shell (Home / Schedule / My List / Downloads / You),

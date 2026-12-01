@@ -295,12 +295,12 @@ pub async fn start_proxy(state: Arc<ProxyState>) -> Result<u16, String> {
                     let st = Arc::clone(&state);
                     tokio::spawn(async move {
                         if let Err(e) = handle_conn(stream, st).await {
-                            eprintln!("[hls-proxy] connection error: {e}");
+                            crate::log_msg(&format!("[hls-proxy] connection error: {e}"));
                         }
                     });
                 }
                 Err(e) => {
-                    eprintln!("[hls-proxy] accept error: {e}");
+                    crate::log_msg(&format!("[hls-proxy] accept error: {e}"));
                     break;
                 }
             }
