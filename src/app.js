@@ -1,63 +1,31 @@
-/* AniStation Desktop — frontend.
+/* AniStation Desktop v0.2.0 — core: shell, settings, home, search, schedule.
  * All API traffic goes through Rust commands (api_*) so the AniStation
  * headers are attached there. Playback goes through the Rust loopback
- * HLS proxy: hls.js loads `<proxy>/hls?url=<master.m3u8>` and the proxy
- * decrypts the base64-XOR playlists and rewrites every URL back to
- * itself (see src-tauri/src/hls.rs). Segments/key.bin pass through
- * untouched; hls.js does the AES-128 decryption natively.
- * MyList / history / resume progress live in localStorage (v1, no sync).
- */
+ * HLS proxy (see player.js). MyList / history / progress / settings live
+ * in localStorage; downloads + schedule cache live in Rust (app data dir).
+ * No sign-in, no cloud sync — local profile only (see settings.js). */
 const invoke = window.__TAURI__.core.invoke;
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-["searchInput","suggestBox","view-home","view-search","view-details","view-player","view-mylist",
- "homeLoading","homeError","cardsRecent","cardsTrending","cardsPopular","cardsTop10",
- "rowRecent","rowTrending","rowPopular","rowTop10","continueRow","continueCards",
- "searchTitle","searchLoading","searchError","cardsSearch","prevPage","nextPage","pageInfo",
- "detailsLoading","detailsError","detailsBody","dBanner","dCover","dTitle","dMeta","dGenres",
- "dDesc","dWatch","dMyList","dNextAiring","dLinks","cardsWatchOrder","epGrid","epSub","epDub",
- "secWatchOrder","secEpisodes","secRelations","secRecs","secChars","cardsRelations","cardsRecs","cardsChars",
- "backBtn","pTitle","video","playerWrap","playerLoading","playerError","skipBox","skipBtn",
- "controls","btnPlay","btnPrevEp","btnNextEp","timeLabel","seekBar","btnMute","volBar","btnFull",
- "serverList","qualityList","audioList","subList","sideTitle","sideSub","sideDub","sideEpGrid",
- "cardsMyList","mylistEmpty","toast","navHome","navMyList","brand"
+["splash","shell","brand","searchInput","suggestBox","refreshBtn","offlineChip","appbarTitle",
+ "view-home","view-search","view-schedule","view-details","view-mylist","view-history",
+ "view-downloads","view-you","view-sub",
+ "homeGenres","homeLoading","homeError","homeFeed",
+ "searchTitle","recentSearches","fltGenres","fltFormat","fltStatus","fltSeason","fltYear","fltSort","fltClear",
+ "searchLoading","searchError","cardsSearch","prevPage","nextPage","pageInfo",
+ "schedDays","schedSource","schedLoading","schedError","schedList",
+ "subBack","subTitle","subBody","toast","confirmDialog","confirmTitle","confirmText","confirmYes","confirmNo",
+ "updateSheet","updVersion","updNotes","updMore","updNow","updSkip",
+ "miniPlayer","miniTitle","miniClose","miniSlot","playerSlot","kebabMenu","fileInput","avatarInput"
 ].forEach((id) => { els[id] = $(id); });
 
-let proxyBase = null;          // e.g. http://127.0.0.1:51234
-let homeData = null;
-let currentDetails = null;     // full details object of the open anime
-let currentType = "sub";       // "sub" | "dub"
-let servers = null;            // {sub:[], dub:[]}
-let sourcesData = null;        // last /v2/anime/sources response
-let currentEp = 1;
-let hls = null;
-let refreshTries = 0; // re-fetch sources at most once per load on network errors
-let searchState = { query: "", page: 1, hasNext: false };
-let skipState = { intro: null, outro: null };
-let progressTimer = 0;
-
-// ---------- small utils ----------
+/* ---------------- utils ---------------- */
 function toast(msg) {
   els.toast.textContent = msg;
   els.toast.classList.remove("hidden");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => els.toast.classList.add("hidden"), 2600);
-}
-// Images go through the Rust loopback proxy too (`/img?url=…`): the
-// webview's direct fetches can be blocked (s4.anilist.co 403s some
-// datacenter/proxy IPs, seen on the dev VM), while the Rust client loads
-// them fine. Falls back to the raw URL before the proxy is known.
-function imgUrl(u) {
-  if (!u) return "";
-  return proxyBase ? `${proxyBase}/img?url=${encodeURIComponent(u)}` : u;
-}
-function titleOf(item) {
-  const t = item.title || {};
-  return t.userPreferred || t.romaji || t.english || t.native || "Unknown";
-}
-function coverOf(item) {
-  return (item.coverImage && (item.coverImage.large || item.coverImage.extraLarge)) || "";
+  toast._t = setTimeout(() => els.toast.classList.add("hidden"), 2800);
 }
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -68,10 +36,66 @@ function fmtTime(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
-// If an image fails, walk a fallback chain: proxied cover -> raw cover ->
-// proxied thumbnail (TMDB, when the item has one) -> raw thumbnail ->
-// hide the broken-image glyph. (s4.anilist.co 403s some datacenter/proxy
-// IPs, so the TMDB thumbnail is a real fallback on such networks.)
+function relTime(ms) {
+  if (!ms) return "";
+  const diff = Date.now() - ms;
+  if (diff < 0) return "just now";
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min${min === 1 ? "" : "s"} ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d} day${d === 1 ? "" : "s"} ago`;
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return `${mo} month${mo === 1 ? "" : "s"} ago`;
+  return `${Math.floor(mo / 12)} year${Math.floor(mo / 12) === 1 ? "" : "s"} ago`;
+}
+function titleOf(item) {
+  if (!item) return "Unknown";
+  // Stored entries (My List / history) keep the title as a plain string,
+  // while API items carry a {userPreferred, romaji, english, native} object.
+  if (typeof item.title === "string") return item.title || "Unknown";
+  const t = item.title || {};
+  return t.userPreferred || t.romaji || t.english || t.native || "Unknown";
+}
+function coverOf(item) {
+  return (item.coverImage && (item.coverImage.large || item.coverImage.extraLarge)) || "";
+}
+function bannerOf(item) {
+  return item.thumbnailImage || coverOf(item);
+}
+function fmtBytes(n) {
+  if (n == null || !isFinite(n)) return "—";
+  if (n < 1024) return `${n} B`;
+  const u = ["KB", "MB", "GB", "TB"];
+  let v = n, i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return `${v.toFixed(v >= 100 ? 0 : 2)} ${u[i]}`;
+}
+/* Dancing chibi mascot placeholder (CSS/SVG drawn — NOT the app's asset). */
+const MASCOT_SVG = `<svg class="mascot" width="92" height="92" viewBox="0 0 100 100" aria-hidden="true">
+  <circle cx="50" cy="52" r="30" fill="#ffd9c2"/>
+  <path d="M20 52 Q18 16 50 14 Q82 16 80 52 Q78 30 62 26 Q66 40 60 44 Q58 28 50 28 Q42 28 40 44 Q34 40 38 26 Q22 30 20 52Z" fill="#3a2a24"/>
+  <circle cx="38" cy="52" r="4.5" fill="#222"/><circle cx="62" cy="52" r="4.5" fill="#222"/>
+  <circle cx="39.5" cy="50.5" r="1.5" fill="#fff"/><circle cx="63.5" cy="50.5" r="1.5" fill="#fff"/>
+  <path d="M44 66 Q50 71 56 66" stroke="#b0563c" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <circle cx="30" cy="62" r="4" fill="#ff9db0" opacity=".55"/><circle cx="70" cy="62" r="4" fill="#ff9db0" opacity=".55"/>
+  <path d="M50 84 Q38 92 30 86 M50 84 Q62 92 70 86" stroke="#7c3aed" stroke-width="3" fill="none" stroke-linecap="round"/>
+</svg>`;
+function mascotHtml(text) {
+  return `${MASCOT_SVG}<div>${esc(text || "Loading…")}</div>`;
+}
+function showLoading(el, text) { el.innerHTML = mascotHtml(text); el.classList.remove("hidden"); }
+function hideLoading(el) { el.classList.add("hidden"); el.innerHTML = ""; }
+
+/* image fallback chain: proxied cover -> raw cover -> proxied thumbnail
+ * (TMDB) -> raw thumbnail -> hide. s4.anilist.co 403s some datacenter IPs. */
+let proxyBase = null;
+function imgUrl(u) {
+  if (!u) return "";
+  return proxyBase ? `${proxyBase}/img?url=${encodeURIComponent(u)}` : u;
+}
 document.addEventListener("error", (e) => {
   const t = e.target;
   if (t.tagName !== "IMG") return;
@@ -83,85 +107,309 @@ document.addEventListener("error", (e) => {
   else if (step === 2 && fb) { t.dataset.step = 3; t.src = fb; }
   else { t.style.visibility = "hidden"; }
 }, true);
+
+/* ---------------- store + settings ---------------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full/blocked */ } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full/blocked */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
+const DEFAULT_SETTINGS = {
+  appearance: "system",
+  defaultAudio: "Japanese", defaultSubLang: "English", defaultServer: "auto",
+  volGestures: true, fullscreenSwipe: false, holdGesture: true, holdAction: "ff",
+  doubleTapSkip: true, showSkipButton: true, autoSkip: false, autoNext: true,
+  speed: 1, volume: 1, muted: false,
+  subStyle: { family: "Default", weight: "Normal", size: 100, position: 90, outline: 2,
+    bgOpacity: 0, textColor: "#ffffff", outlineColor: "#000000" },
+  notif: { newEpisode: true, announcements: true, appUpdates: true, test: false },
+  download: { wifiOnly: false },
+  haptics: false, adult: false,
+  experimental: { debug: false, preferMimi: false, disableCoverFallback: false },
+  profile: { name: "Md Asaduzzaman Shihab", handle: "@VertexShihab", avatar: "assets/profile.jpg", bio: "" },
+  // Local account: { type: "local"|"guest"|"google", createdAt, google?: {email,name,picture,accessToken} }
+  // No server account exists in v0.2 — the local account IS the account.
+  account: null,
+  backup: { freq: "Never", saveLocal: true, includeList: true },
+  skippedVersion: null, lastBackup: null,
+  perAnime: {},
+};
+let settings = (() => {
+  const s = store.get("as_settings", {});
+  const merged = { ...DEFAULT_SETTINGS, ...s,
+    subStyle: { ...DEFAULT_SETTINGS.subStyle, ...(s.subStyle || {}) },
+    notif: { ...DEFAULT_SETTINGS.notif, ...(s.notif || {}) },
+    download: { ...DEFAULT_SETTINGS.download, ...(s.download || {}) },
+    experimental: { ...DEFAULT_SETTINGS.experimental, ...(s.experimental || {}) },
+    profile: { ...DEFAULT_SETTINGS.profile, ...(s.profile || {}) },
+    account: s.account || null,
+    backup: { ...DEFAULT_SETTINGS.backup, ...(s.backup || {}) },
+    perAnime: s.perAnime || {},
+  };
+  return merged;
+})();
+function saveSettings() { store.set("as_settings", settings); }
+function applyAppearance() {
+  const mode = settings.appearance;
+  const dark = mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+    || (mode === "system" && !window.matchMedia("(prefers-color-scheme: light)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyAppearance);
+
 const progKey = (id, ep) => `as_prog_${id}_${ep}`;
 const myList = () => store.get("as_mylist", {});
 const historyList = () => store.get("as_history", []);
+function saveProgressFor(id, ep, seconds, duration) {
+  if (!isFinite(seconds) || seconds < 5) return;
+  if (duration && seconds > duration - 20) store.set(progKey(id, ep), 0);
+  else store.set(progKey(id, ep), Math.floor(seconds));
+}
+function getProgress(id, ep) { return store.get(progKey(id, ep), 0); }
 
-// ---------- views ----------
-const VIEWS = ["view-home", "view-search", "view-details", "view-player", "view-mylist"];
+/* confirm dialog helper */
+function confirmDialog(title, text, yesLabel) {
+  return new Promise((resolve) => {
+    els.confirmTitle.textContent = title;
+    els.confirmText.textContent = text;
+    els.confirmYes.textContent = yesLabel || "Delete";
+    els.confirmDialog.classList.remove("hidden");
+    const done = (v) => {
+      els.confirmDialog.classList.add("hidden");
+      els.confirmYes.onclick = els.confirmNo.onclick = null;
+      resolve(v);
+    };
+    els.confirmYes.onclick = () => done(true);
+    els.confirmNo.onclick = () => done(false);
+  });
+}
+
+/* ---------------- views / nav ---------------- */
+const VIEWS = ["view-home", "view-search", "view-schedule", "view-details", "view-mylist",
+  "view-history", "view-downloads", "view-you", "view-sub"];
+let currentView = "view-home";
 function showView(name) {
-  VIEWS.forEach((v) => els[v].classList.toggle("hidden", v !== name));
-  els.navHome.classList.toggle("active", name === "view-home");
-  els.navMyList.classList.toggle("active", name === "view-mylist");
+  currentView = name;
+  VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
+  document.querySelectorAll(".side-nav-btn").forEach((b) =>
+    b.classList.toggle("active", b.dataset.nav === navForView(name)));
   window.scrollTo(0, 0);
+  $("main").scrollTop = 0;
 }
-function stopPlayback() {
-  if (hls) { try { hls.destroy(); } catch { /* ignore */ } hls = null; }
-  const v = els.video;
-  v.removeAttribute("src");
-  v.load();
-  saveProgress();
+function navForView(name) {
+  return { "view-home": "home", "view-schedule": "schedule", "view-mylist": "mylist",
+    "view-downloads": "downloads", "view-you": "you", "view-sub": "you" }[name] || "";
 }
+document.querySelectorAll(".side-nav-btn").forEach((b) => {
+  b.onclick = () => {
+    if (window.Player) Player.stopIfPlaying();
+    ({ home: () => loadHome(), schedule: () => loadSchedule(), mylist: () => renderMyList(),
+       downloads: () => renderDownloads(), you: () => renderYou() })[b.dataset.nav]?.();
+  };
+});
+els.brand.onclick = () => { if (window.Player) Player.stopIfPlaying(); loadHome(); };
+els.refreshBtn.onclick = () => {
+  homeData = null;
+  if (currentView === "view-schedule") loadSchedule(true);
+  else if (currentView === "view-downloads") renderDownloads();
+  else if (currentView === "view-mylist") renderMyList();
+  else if (currentView === "view-you") renderYou();
+  else loadHome(true);
+};
 
-// ---------- cards ----------
+/* ---------------- cards ---------------- */
 function cardEl(item, extra) {
   const d = document.createElement("div");
   d.className = "card";
+  const airing = item.status === "RELEASING" ? `<span class="pill-airing">Airing</span>` : "";
+  const fmt = item.format ? `<span class="pill-format">${esc(item.format === "TV_SHORT" ? "TV Short" : item.format)}</span>` : "";
+  const yr = item.seasonYear ? `<span class="pill-year">${esc(item.seasonYear)}</span>` : "";
   const score = item.averageScore ? `<span class="score">★ ${item.averageScore / 10}</span>` : "";
   const ep = item.episodeNumber ? `<span class="ep-badge"> · Ep ${item.episodeNumber}</span>` : "";
-  const sub = [item.format, item.status, score, ep].filter(Boolean).join(" ");
-  d.innerHTML = `<img src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" data-fallback="${esc(item.thumbnailImage || "")}" alt="" loading="lazy"><div class="t">${esc(titleOf(item))}</div><div class="s">${sub}</div>${extra || ""}`;
+  const sub = [item.status, score, ep].filter(Boolean).join(" ");
+  d.innerHTML = `<img src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" data-fallback="${esc(item.thumbnailImage || "")}" alt="" loading="lazy">${airing}${fmt}${yr}<div class="t">${esc(titleOf(item))}</div><div class="s">${sub}</div>${extra || ""}`;
   d.onclick = () => openDetails(item.anilistId);
   return d;
 }
 function fillCards(el, items) {
   el.innerHTML = "";
-  (items || []).forEach((it) => el.appendChild(cardEl(it)));
+  (items || []).forEach((it) => { if (!settings.adult && it.adult) return; el.appendChild(cardEl(it)); });
+}
+function heroEl(item) {
+  const d = document.createElement("div");
+  d.className = "hero";
+  const shortTitle = (item.title?.english || item.title?.romaji || titleOf(item));
+  d.innerHTML = `<img class="hero-bg" src="${esc(imgUrl(bannerOf(item)))}" data-raw="${esc(bannerOf(item))}" data-fallback="${esc(coverOf(item))}" alt="" loading="lazy">
+    <div class="hero-fade"></div>
+    <span class="hero-ep">EP ${item.episodeNumber || "?"}</span>
+    <div class="hero-info"><img class="hero-thumb" src="${esc(imgUrl(coverOf(item)))}" data-raw="${esc(coverOf(item))}" alt="">
+    <div><div class="hero-title">${esc(titleOf(item))}</div>
+    <div class="hero-sub">${esc(shortTitle)} <span class="check">✓</span> • ${esc(relTime(item.airedAt))}</div></div></div>`;
+  d.onclick = () => openDetails(item.anilistId);
+  return d;
+}
+function sectionHead(icon, iconClass, label, onChevron) {
+  const h = document.createElement("div");
+  h.className = "sec-head";
+  h.innerHTML = `<span class="${iconClass || ""}">${icon}</span><span>${esc(label)}</span>`;
+  if (onChevron) {
+    const c = document.createElement("button");
+    c.className = "chev"; c.textContent = "›";
+    c.onclick = onChevron;
+    h.appendChild(c);
+  }
+  return h;
 }
 
-// ---------- home ----------
-async function loadHome() {
+/* ---------------- home ---------------- */
+let homeData = null;
+const GENRES = ["Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror",
+  "Mahou Shoujo", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi",
+  "Slice of Life", "Sports", "Supernatural", "Thriller"];
+let homeGenreFilter = "All";
+function renderGenreChips() {
+  els.homeGenres.innerHTML = "";
+  const all = ["All", ...GENRES.filter((g) => settings.adult || g !== "Ecchi")];
+  all.forEach((g) => {
+    const b = document.createElement("button");
+    b.className = "chip" + (homeGenreFilter === g ? " active" : "");
+    b.textContent = g;
+    b.onclick = () => { homeGenreFilter = g; renderGenreChips(); renderHomeFeed(); };
+    els.homeGenres.appendChild(b);
+  });
+}
+async function loadHome(force) {
+  if (window.Player) Player.stopIfPlaying();
   showView("view-home");
-  renderContinue();
-  if (homeData) return;
-  els.homeLoading.classList.remove("hidden");
+  els.appbarTitle.textContent = "";
+  renderGenreChips();
+  renderContinueSection();
+  if (homeData && !force) { renderHomeFeed(); return; }
+  showLoading(els.homeLoading, "Loading home…");
   els.homeError.classList.add("hidden");
   try {
     homeData = await invoke("api_home");
-    els.homeLoading.classList.add("hidden");
-    fillCards(els.cardsRecent, homeData.recent);
-    fillCards(els.cardsTrending, homeData.trending);
-    fillCards(els.cardsPopular, homeData.popular);
-    fillCards(els.cardsTop10, homeData.top10);
-    els.rowRecent.classList.toggle("hidden", !homeData.recent?.length);
-    els.rowTrending.classList.toggle("hidden", !homeData.trending?.length);
-    els.rowPopular.classList.toggle("hidden", !homeData.popular?.length);
-    els.rowTop10.classList.toggle("hidden", !homeData.top10?.length);
+    store.set("as_cache_home", { at: Date.now(), data: homeData });
+    els.offlineChip.classList.add("hidden");
+    hideLoading(els.homeLoading);
+    renderHomeFeed();
   } catch (e) {
-    els.homeLoading.classList.add("hidden");
-    els.homeError.textContent = "Could not load home: " + e;
-    els.homeError.classList.remove("hidden");
+    hideLoading(els.homeLoading);
+    const cached = store.get("as_cache_home", null);
+    if (cached?.data) {
+      homeData = cached.data;
+      els.offlineChip.classList.remove("hidden");
+      renderHomeFeed();
+      toast("Offline — showing saved home");
+    } else {
+      els.homeError.textContent = "Could not load home: " + e;
+      els.homeError.classList.remove("hidden");
+    }
   }
 }
-function renderContinue() {
+function renderContinueSection() {
+  // rendered inside the feed (spec order: hero, history, trending…)
+}
+function historyCard(it) {
+  const d = document.createElement("div");
+  d.className = "card hist-card";
+  const prog = store.get(progKey(it.anilistId, it.episode), 0);
+  const dur = it.duration ? it.duration * 60 : 0;
+  const pct = dur > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
+  const left = dur > 0 && prog > 0 ? `Episode ${it.episode} • ${Math.max(0, Math.round((dur - prog) / 60))}m left` : `Episode ${it.episode}`;
+  d.innerHTML = `<img src="${esc(imgUrl(it.cover || ""))}" data-raw="${esc(it.cover || "")}" alt="" loading="lazy">
+    <span class="dur-badge">${fmtTime(dur)}</span><span class="prog"><i style="width:${pct}%"></i></span>
+    <div class="t">${esc(it.title)}</div><div class="s">${esc(left)}</div>`;
+  d.onclick = () => openDetails(it.anilistId);
+  return d;
+}
+async function renderHomeFeed() {
+  const feed = els.homeFeed;
+  feed.innerHTML = "";
+  if (!homeData) return;
+  const recent = (homeData.recent || []).filter((i) => settings.adult || !i.adult);
+  const trending = (homeData.trending || []).filter((i) => settings.adult || !i.adult);
+  const popular = (homeData.popular || []).filter((i) => settings.adult || !i.adult);
+  // 1. Hero = recent[0]
+  if (recent[0]) feed.appendChild(heroEl(recent[0]));
+  // 2. Watch History
   const h = historyList();
-  els.continueRow.classList.toggle("hidden", !h.length);
-  els.continueCards.innerHTML = "";
-  h.forEach((it) => {
-    const d = document.createElement("div");
-    d.className = "card";
-    d.innerHTML = `<img src="${esc(imgUrl(it.cover || ""))}" data-raw="${esc(it.cover || "")}" alt="" loading="lazy"><div class="t">${esc(it.title)}</div><div class="s">Ep ${it.episode} · ${esc(it.type || "sub")}</div>`;
-    d.onclick = () => openDetails(it.anilistId);
-    els.continueCards.appendChild(d);
-  });
+  if (h.length) {
+    feed.appendChild(sectionHead("◉", "", "Watch History", () => renderHistory()));
+    const row = document.createElement("div");
+    row.className = "cards";
+    h.slice(0, 10).forEach((it) => row.appendChild(historyCard(it)));
+    feed.appendChild(row);
+  }
+  // Genre filter: only the grids filter (heroes stay put)
+  if (homeGenreFilter !== "All") {
+    feed.appendChild(sectionHead("🔥", "flame", homeGenreFilter));
+    const row = document.createElement("div");
+    row.className = "cards";
+    row.innerHTML = `<div class="loading">Filtering…</div>`;
+    feed.appendChild(row);
+    try {
+      const res = await invoke("api_search_adv", { query: "", page: 1, filters: { genres: [homeGenreFilter] } });
+      row.innerHTML = "";
+      (res.results || []).forEach((it) => row.appendChild(cardEl(it)));
+      if (!res.results?.length) row.innerHTML = `<span class="muted">No results for ${esc(homeGenreFilter)}.</span>`;
+    } catch {
+      row.innerHTML = `<span class="muted">Could not filter by genre.</span>`;
+    }
+    if (recent[1]) feed.appendChild(heroEl(recent[1]));
+    return;
+  }
+  // 3. Trending
+  if (trending.length) {
+    feed.appendChild(sectionHead("🔥", "flame", "Trending"));
+    const row = document.createElement("div");
+    row.className = "cards";
+    trending.forEach((it) => row.appendChild(cardEl(it)));
+    feed.appendChild(row);
+  }
+  // 4. Hero = recent[1]
+  if (recent[1]) feed.appendChild(heroEl(recent[1]));
+  // 5. Popular
+  if (popular.length) {
+    feed.appendChild(sectionHead("♥", "heart", "Popular"));
+    const row = document.createElement("div");
+    row.className = "cards";
+    popular.forEach((it) => row.appendChild(cardEl(it)));
+    feed.appendChild(row);
+  }
+  // 6. Remaining recent[] as hero cards
+  recent.slice(2).forEach((it) => feed.appendChild(heroEl(it)));
 }
 
-// ---------- search ----------
+/* ---------------- search ---------------- */
 let suggestTimer = 0;
+let searchState = { query: "", page: 1, hasNext: false, filters: {} };
+let recentSearches = store.get("as_recent_searches", []);
+function renderRecentSearches() {
+  els.recentSearches.innerHTML = "";
+  recentSearches.slice(0, 8).forEach((q) => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = q;
+    b.onclick = () => { els.searchInput.value = q; doSearch(q, 1); };
+    els.recentSearches.appendChild(b);
+  });
+}
+function renderSearchGenreChips() {
+  els.fltGenres.innerHTML = "";
+  GENRES.filter((g) => settings.adult || g !== "Ecchi").forEach((g) => {
+    const b = document.createElement("button");
+    b.className = "chip" + ((searchState.filters.genres || []).includes(g) ? " active" : "");
+    b.textContent = g;
+    b.onclick = () => {
+      const f = searchState.filters.genres || [];
+      const i = f.indexOf(g);
+      if (i >= 0) f.splice(i, 1); else f.push(g);
+      searchState.filters.genres = f;
+      renderSearchGenreChips();
+    };
+    els.fltGenres.appendChild(b);
+  });
+}
 els.searchInput.addEventListener("input", () => {
   const q = els.searchInput.value.trim();
   clearTimeout(suggestTimer);
@@ -193,19 +441,42 @@ els.searchInput.addEventListener("keydown", (e) => {
   if (e.key === "Escape") els.suggestBox.classList.add("hidden");
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".search-wrap")) els.suggestBox.classList.add("hidden");
+  if (!e.target.closest(".side-search")) els.suggestBox.classList.add("hidden");
 });
+function currentFilters() {
+  const f = { ...(searchState.filters || {}) };
+  if (els.fltFormat.value) f.format = els.fltFormat.value;
+  if (els.fltStatus.value) f.status = els.fltStatus.value;
+  if (els.fltSeason.value) f.season = els.fltSeason.value;
+  if (els.fltYear.value) f.seasonYear = Number(els.fltYear.value);
+  if (els.fltSort.value) f.sort = els.fltSort.value;
+  if (!settings.adult) f.adult = false;
+  return f;
+}
 async function doSearch(query, page) {
-  if (!query) return;
-  searchState = { query, page, hasNext: false };
+  if (!query && !Object.keys(currentFilters()).length) return;
+  if (window.Player) Player.stopIfPlaying();
+  searchState = { query, page, hasNext: false, filters: searchState.filters || {} };
+  if (query) {
+    recentSearches = [query, ...recentSearches.filter((q) => q !== query)].slice(0, 10);
+    store.set("as_recent_searches", recentSearches);
+  }
+  renderRecentSearches();
   showView("view-search");
-  els.searchTitle.textContent = `Results for “${query}”`;
+  els.appbarTitle.textContent = "";
+  els.searchTitle.textContent = query ? `Results for “${query}”` : "Browse";
   els.cardsSearch.innerHTML = "";
-  els.searchLoading.classList.remove("hidden");
+  showLoading(els.searchLoading, "Searching…");
   els.searchError.classList.add("hidden");
+  const filters = currentFilters();
   try {
-    const res = await invoke("api_search", { query, page });
-    els.searchLoading.classList.add("hidden");
+    let res;
+    try {
+      res = await invoke("api_search_adv", { query: query || "", page, filters });
+    } catch {
+      res = await invoke("api_search", { query: query || "", page });
+    }
+    hideLoading(els.searchLoading);
     fillCards(els.cardsSearch, res.results);
     if (!res.results?.length) {
       els.searchError.textContent = "No results found.";
@@ -216,524 +487,199 @@ async function doSearch(query, page) {
     els.prevPage.disabled = page <= 1;
     els.nextPage.disabled = !res.hasNextPage;
   } catch (e) {
-    els.searchLoading.classList.add("hidden");
+    hideLoading(els.searchLoading);
     els.searchError.textContent = "Search failed: " + e;
     els.searchError.classList.remove("hidden");
   }
 }
 els.prevPage.onclick = () => { if (searchState.page > 1) doSearch(searchState.query, searchState.page - 1); };
 els.nextPage.onclick = () => { if (searchState.hasNext) doSearch(searchState.query, searchState.page + 1); };
-
-// ---------- details ----------
-function epCounts() {
-  const a = currentDetails?.availability || {};
-  return { sub: a.sub || 0, dub: a.dub || 0 };
-}
-function openDetails(anilistId) {
-  stopPlayback();
-  showView("view-details");
-  els.detailsBody.classList.add("hidden");
-  els.detailsError.classList.add("hidden");
-  els.detailsLoading.classList.remove("hidden");
-  invoke("api_details", { id: String(anilistId) })
-    .then((d) => renderDetails(d))
-    .catch((e) => {
-      els.detailsLoading.classList.add("hidden");
-      els.detailsError.textContent = "Could not load details: " + e;
-      els.detailsError.classList.remove("hidden");
-    });
-}
-function renderDetails(d) {
-  currentDetails = d;
-  currentType = "sub";
-  els.detailsLoading.classList.add("hidden");
-  els.detailsBody.classList.remove("hidden");
-  els.dBanner.src = imgUrl(d.bannerImage || coverOf(d));
-  els.dBanner.dataset.raw = d.bannerImage || coverOf(d);
-  els.dBanner.dataset.fallback = d.thumbnailImage || "";
-  els.dCover.src = imgUrl(coverOf(d));
-  els.dCover.dataset.raw = coverOf(d);
-  els.dCover.dataset.fallback = d.thumbnailImage || "";
-  els.dTitle.textContent = titleOf(d);
-  const meta = [];
-  if (d.format) meta.push(d.format);
-  if (d.status) meta.push(d.status);
-  if (d.seasonYear) meta.push(`${d.season || ""} ${d.seasonYear}`.trim());
-  if (d.averageScore) meta.push(`★ ${d.averageScore / 10}`);
-  if (d.totalEpisodes) meta.push(`${d.totalEpisodes} episodes`);
-  if (d.duration) meta.push(`${d.duration} min/ep`);
-  if (d.studios?.length) meta.push(d.studios.map((s) => s.name).join(", "));
-  els.dMeta.textContent = meta.join("  ·  ");
-  els.dGenres.innerHTML = (d.genres || []).map((g) => `<span class="genre">${esc(g)}</span>`).join("");
-  els.dDesc.innerHTML = d.description || "";
-  const na = d.nextAiringEpisode;
-  els.dNextAiring.textContent = na
-    ? `Next episode ${na.episodeNumber} airs ${new Date(na.airingAt * 1000).toLocaleString()}`
-    : "";
-  els.dLinks.innerHTML =
-    (d.anilistId ? `<a data-url="https://anilist.co/anime/${d.anilistId}">AniList ↗</a>` : "") +
-    (d.malId ? `<a data-url="https://myanimelist.net/anime/${d.malId}">MyAnimeList ↗</a>` : "");
-  els.dLinks.querySelectorAll("a").forEach((a) =>
-    a.addEventListener("click", () => invoke("open_url", { url: a.dataset.url })));
-  updateMyListBtn();
-  // watch order
-  fillCards(els.cardsWatchOrder, d.watchOrder || []);
-  els.secWatchOrder.classList.toggle("hidden", !(d.watchOrder || []).length);
-  // relations / recommendations / characters
-  fillCards(els.cardsRelations, (d.relations || []).map((r) => r.anime || r));
-  els.secRelations.classList.toggle("hidden", !(d.relations || []).length);
-  fillCards(els.cardsRecs, (d.recommendations || []).map((r) => r.anime || r));
-  els.secRecs.classList.toggle("hidden", !(d.recommendations || []).length);
-  els.cardsChars.innerHTML = "";
-  (d.characters || []).forEach((c) => {
-    // Character shape (verified): {name: "Luffy Monkey" (plain string),
-    // image: "https://…" (plain string URL), role: "MAIN", …}
-    const name = typeof c.name === "string" ? c.name : ((c.name && (c.name.full || c.name.first)) || "—");
-    const img = typeof c.image === "string" ? c.image : ((c.image && (c.image.large || c.image.medium)) || "");
-    const div = document.createElement("div");
-    div.className = "card";
-    div.innerHTML = `<img src="${esc(imgUrl(img))}" data-raw="${esc(img)}" alt="" loading="lazy"><div class="t">${esc(name)}</div><div class="s">${esc(c.role || "")}</div>`;
-    els.cardsChars.appendChild(div);
-  });
-  els.secChars.classList.toggle("hidden", !(d.characters || []).length);
-  renderEpisodeGrid();
-  els.dWatch.onclick = () => {
-    const counts = epCounts();
-    const ep = counts[currentType] > 0 ? 1 : (counts.sub > 0 ? 1 : 0);
-    if (ep > 0) playEpisode(ep);
-    else toast("No episodes available yet.");
-  };
-}
-function updateMyListBtn() {
-  if (!currentDetails) return;
-  const saved = !!myList()[currentDetails.anilistId];
-  els.dMyList.textContent = saved ? "✓ In My List" : "+ My List";
-}
-els.dMyList.onclick = () => {
-  if (!currentDetails) return;
-  const list = myList();
-  const id = currentDetails.anilistId;
-  if (list[id]) { delete list[id]; toast("Removed from My List"); }
-  else {
-    list[id] = { anilistId: id, malId: currentDetails.malId, title: titleOf(currentDetails), coverImage: currentDetails.coverImage, averageScore: currentDetails.averageScore, format: currentDetails.format, status: currentDetails.status };
-    toast("Added to My List");
-  }
-  store.set("as_mylist", list);
-  updateMyListBtn();
+els.fltClear.onclick = () => {
+  searchState.filters = {};
+  els.fltFormat.value = ""; els.fltStatus.value = ""; els.fltSeason.value = "";
+  els.fltYear.value = ""; els.fltSort.value = "";
+  renderSearchGenreChips();
+  doSearch(searchState.query, 1);
 };
-function renderEpisodeGrid() {
-  const counts = epCounts();
-  const n = counts[currentType];
-  els.epSub.classList.toggle("active", currentType === "sub");
-  els.epDub.classList.toggle("active", currentType === "dub");
-  els.epSub.disabled = counts.sub === 0;
-  els.epDub.disabled = counts.dub === 0;
-  els.epGrid.innerHTML = "";
-  if (n === 0) {
-    els.epGrid.innerHTML = `<span class="muted">No ${currentType} episodes available.</span>`;
+["fltFormat", "fltStatus", "fltSeason", "fltYear", "fltSort"].forEach((id) => {
+  $(id).addEventListener("change", () => doSearch(searchState.query, 1));
+});
+
+/* ---------------- schedule ---------------- */
+let scheduleData = null;
+let schedDay = 0;
+async function loadSchedule(force) {
+  if (window.Player) Player.stopIfPlaying();
+  showView("view-schedule");
+  els.appbarTitle.textContent = "";
+  if (scheduleData && !force) { renderSchedule(); return; }
+  showLoading(els.schedLoading, "Loading schedule…");
+  els.schedError.classList.add("hidden");
+  els.schedList.innerHTML = "";
+  try {
+    scheduleData = await invoke("api_schedule");
+    store.set("as_cache_schedule", { at: Date.now(), data: scheduleData });
+    els.offlineChip.classList.add("hidden");
+  } catch (e) {
+    const cached = store.get("as_cache_schedule", null);
+    if (cached?.data) {
+      scheduleData = cached.data;
+      els.offlineChip.classList.remove("hidden");
+      toast("Offline — showing saved schedule");
+    } else {
+      scheduleData = await scheduleFallback();
+    }
+  }
+  hideLoading(els.schedLoading);
+  // default to today
+  const today = new Date().toISOString().slice(0, 10);
+  const idx = (scheduleData.days || []).findIndex((d) => d.date === today);
+  schedDay = idx >= 0 ? idx : 0;
+  renderSchedule();
+}
+/* Fallback when the Rust schedule command is unavailable: build the week
+ * from nextAiringEpisode of home trending/popular items. */
+async function scheduleFallback() {
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.now() + i * 86400e3);
+    days.push({ date: d.toISOString().slice(0, 10), label: dayLabel(d), entries: [] });
+  }
+  try {
+    if (!homeData) homeData = await invoke("api_home");
+    const items = [...(homeData.trending || []), ...(homeData.popular || [])].slice(0, 12);
+    for (const it of items) {
+      try {
+        const det = await invoke("api_details", { id: String(it.anilistId) });
+        const na = det.nextAiringEpisode;
+        if (!na) continue;
+        const day = days.find((d) => d.date === new Date(na.airingAt * 1000).toISOString().slice(0, 10));
+        if (day) day.entries.push({
+          anilistId: det.anilistId, title: titleOf(det), cover: coverOf(det),
+          episode: na.episodeNumber, airingAt: na.airingAt,
+          format: det.format || "", year: det.seasonYear || null, status: det.status || "",
+        });
+      } catch { /* one bad details call must not kill the week */ }
+    }
+  } catch { /* offline with no cache: empty week */ }
+  return { days, source: "fallback", cachedAt: null };
+}
+function dayLabel(d) {
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${days[d.getDay()]} ${months[d.getMonth()]} ${String(d.getDate()).padStart(2, "0")}`;
+}
+function fmtClock(epochSec) {
+  const d = new Date(epochSec * 1000);
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, "0");
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${m} ${ap}`;
+}
+function renderSchedule() {
+  const days = scheduleData?.days || [];
+  els.schedDays.innerHTML = "";
+  days.forEach((d, i) => {
+    const b = document.createElement("button");
+    b.className = "chip" + (i === schedDay ? " active" : "");
+    b.textContent = d.label;
+    b.onclick = () => { schedDay = i; renderSchedule(); };
+    els.schedDays.appendChild(b);
+  });
+  const src = scheduleData?.source;
+  els.schedSource.textContent = src === "anilist" ? "Live from AniList"
+    : src === "fallback" ? "AniList unreachable here — built from upcoming episodes (works fully on your PC)"
+    : src === "cache" ? "Showing saved schedule (offline)"
+    : "";
+  const day = days[schedDay];
+  els.schedList.innerHTML = "";
+  const entries = [...(day?.entries || [])].sort((a, b) => a.airingAt - b.airingAt);
+  if (!entries.length) {
+    els.schedList.innerHTML = `<p class="muted">No episodes scheduled for ${esc(day?.label || "")}.</p>`;
     return;
   }
-  const watched = store.get(`as_watched_${currentDetails.anilistId}`, []);
-  for (let ep = 1; ep <= n; ep++) {
-    const b = document.createElement("button");
-    b.textContent = ep;
-    if (watched.includes(ep)) b.classList.add("watched");
-    b.onclick = () => playEpisode(ep);
-    els.epGrid.appendChild(b);
-  }
-  renderSideEpisodes();
-}
-els.epSub.onclick = () => { currentType = "sub"; renderEpisodeGrid(); };
-els.epDub.onclick = () => { currentType = "dub"; renderEpisodeGrid(); };
-els.sideSub.onclick = () => { currentType = "sub"; renderEpisodeGrid(); };
-els.sideDub.onclick = () => { currentType = "dub"; renderEpisodeGrid(); };
-
-// ---------- my list ----------
-function renderMyList() {
-  showView("view-mylist");
-  const list = Object.values(myList());
-  els.cardsMyList.innerHTML = "";
-  list.forEach((it) => els.cardsMyList.appendChild(cardEl(it)));
-  els.mylistEmpty.classList.toggle("hidden", list.length > 0);
+  const now = Date.now() / 1000;
+  entries.forEach((en) => {
+    const airing = Math.abs(en.airingAt - now) < 3600 && en.airingAt <= now;
+    const aired = en.airingAt < now && !airing;
+    const item = document.createElement("div");
+    item.className = "tl-item" + (airing ? " now" : "");
+    item.innerHTML = `<div class="tl-time">${esc(fmtClock(en.airingAt))}</div>
+      <div class="tl-card">
+        <img src="${esc(imgUrl(en.cover || ""))}" data-raw="${esc(en.cover || "")}" alt="" loading="lazy">
+        <div style="min-width:0"><div class="tl-title">${esc(en.title)}</div>
+        <div class="tl-sub">Episode ${en.episode}</div>
+        <div class="tl-pills">${en.format ? `<span class="pill-f">${esc(en.format === "TV_SHORT" ? "TV Short" : en.format)}</span>` : ""}${en.year ? `<span class="pill-y">${esc(en.year)}</span>` : ""}</div></div>
+        <div class="tl-right"><div class="tl-big">${esc(fmtClock(en.airingAt).replace(" ", ""))}</div>
+        <div class="tl-status ${airing ? "airing" : aired ? "aired" : "upcoming"}">${airing ? "AIRING" : aired ? "AIRED" : "UPCOMING"}</div></div>
+      </div>`;
+    item.querySelector(".tl-card").onclick = () => openDetails(en.anilistId);
+    els.schedList.appendChild(item);
+  });
 }
 
-// ---------- subtitles: ASS/SRT -> WebVTT ----------
-function assTimeToVtt(t) {
-  // h:mm:ss.cc -> hh:mm:ss.mmm
-  const m = t.trim().match(/^(?:(\d+):)?(\d+):(\d+)[.,](\d+)$/);
-  if (!m) return null;
-  const h = m[1] || "0";
-  const cs = (m[4] + "00").slice(0, 3);
-  return `${String(h).padStart(2, "0")}:${m[2].padStart(2, "0")}:${m[3].padStart(2, "0")}.${cs}`;
+/* ---------------- update check ---------------- */
+async function checkUpdates(showSheetIfNew) {
+  try {
+    const u = await invoke("api_updates");
+    if (!u) return null;
+    const latest = u.latestVersionCode || 0;
+    if (latest > 8 && u.updateAvailable !== false) {
+      if (settings.skippedVersion === u.latestVersionName) return u;
+      if (showSheetIfNew) showUpdateSheet(u);
+      return u;
+    }
+    return u;
+  } catch { return null; }
 }
-function assToVtt(text) {
-  const cues = [];
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.startsWith("Dialogue:")) continue;
-    const body = line.slice("Dialogue:".length);
-    // Dialogue: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-    const parts = body.split(",", 10);
-    if (parts.length < 10) continue;
-    const start = assTimeToVtt(parts[1]);
-    const end = assTimeToVtt(parts[2]);
-    if (!start || !end) continue;
-    const txt = parts[9]
-      .replace(/\{[^}]*\}/g, "")   // override tags {\pos(...)} etc.
-      .replace(/\\N/g, "\n").replace(/\\n/g, "\n").replace(/\\h/g, " ")
-      .trim();
-    if (txt) cues.push(`${start} --> ${end}\n${txt}`);
-  }
-  return "WEBVTT\n\n" + cues.join("\n\n");
+function showUpdateSheet(u) {
+  els.updVersion.textContent = "v" + (u.latestVersionName || "");
+  els.updNotes.innerHTML = "";
+  const notes = u.releaseNotes || [];
+  notes.slice(0, 3).forEach((n) => {
+    const li = document.createElement("li");
+    li.textContent = n;
+    els.updNotes.appendChild(li);
+  });
+  if (notes.length > 3) {
+    els.updMore.textContent = `+ ${notes.length - 3} more`;
+    els.updMore.classList.remove("hidden");
+  } else els.updMore.classList.add("hidden");
+  els.updateSheet.classList.remove("hidden");
 }
-function srtTimeToVtt(t) { return t.trim().replace(",", "."); }
-function srtToVtt(text) {
-  const cues = [];
-  for (const block of text.split(/\r?\n\r?\n/)) {
-    const lines = block.trim().split(/\r?\n/);
-    if (lines.length < 3) continue;
-    const m = lines[1].match(/^([\d:,]+)\s*-->\s*([\d:,]+)/);
-    if (!m) continue;
-    cues.push(`${srtTimeToVtt(m[1])} --> ${srtTimeToVtt(m[2])}\n${lines.slice(2).join("\n")}`);
-  }
-  return "WEBVTT\n\n" + cues.join("\n\n");
-}
-function convertSubtitle(text, url) {
-  return url.toLowerCase().endsWith(".ass") ? assToVtt(text) : srtToVtt(text);
-}
+els.updNow.onclick = () => {
+  els.updateSheet.classList.add("hidden");
+  // Desktop builds are published on GitHub (the updates feed is the
+  // Android app's); open the releases page in the system browser.
+  invoke("open_url", { url: "https://github.com/VertexShihab/AniStation-Desktop/releases" })
+    .catch(() => toast("Open github.com/VertexShihab/AniStation-Desktop/releases"));
+};
+els.updSkip.onclick = () => {
+  els.updateSheet.classList.add("hidden");
+  checkUpdates(false).then((u) => {
+    if (u?.latestVersionName) { settings.skippedVersion = u.latestVersionName; saveSettings(); }
+  });
+};
 
-// ---------- player ----------
-function proxyUrl(upstream) {
-  return `${proxyBase}/hls?url=${encodeURIComponent(upstream)}`;
-}
+/* ---------------- boot ---------------- */
 async function ensureProxyBase() {
   if (!proxyBase) proxyBase = await invoke("proxy_base");
   return proxyBase;
 }
-function playEpisode(ep) {
-  currentEp = ep;
-  stopPlayback();
-  showView("view-player");
-  els.pTitle.textContent = `${titleOf(currentDetails)} — Episode ${ep} (${currentType})`;
-  els.playerLoading.classList.remove("hidden");
-  els.playerError.classList.add("hidden");
-  els.skipBox.classList.add("hidden");
-  els.serverList.innerHTML = "";
-  els.qualityList.innerHTML = "";
-  els.audioList.innerHTML = "";
-  els.subList.innerHTML = "";
-  renderSideEpisodes();
-  invoke("api_servers", { anilistId: currentDetails.anilistId, malId: currentDetails.malId || 0, episode: ep })
-    .then((s) => { servers = s; tryServersInOrder(); })
-    .catch((e) => showPlayerError("Could not load servers: " + e));
-}
-function serverOrder() {
-  const list = (servers && servers[currentType]) || [];
-  const def = list.find((s) => s.default);
-  const rest = list.filter((s) => s !== def);
-  return def ? [def, ...rest] : list;
-}
-async function tryServersInOrder() {
-  const order = serverOrder();
-  if (!order.length) { showPlayerError(`No ${currentType} servers for this episode.`); return; }
-  renderServerChips(order);
-  for (const srv of order) {
-    try {
-      const data = await invoke("api_sources", {
-        anilistId: currentDetails.anilistId, malId: currentDetails.malId || 0,
-        episode: currentEp, type: currentType, provider: srv.id,
-      });
-      sourcesData = data;
-      markServerActive(srv.id);
-      await loadSourcesIntoPlayer(data);
-      return; // success
-    } catch (e) {
-      console.warn("server failed:", srv.id, e);
-    }
-  }
-  showPlayerError("All servers failed for this episode. Try another server or episode.");
-}
-function renderServerChips(order) {
-  els.serverList.innerHTML = "";
-  order.forEach((srv) => {
-    const b = document.createElement("button");
-    b.className = "chip";
-    b.textContent = srv.id + (srv.default ? " ★" : "");
-    b.title = srv.tip || "";
-    b.dataset.provider = srv.id;
-    b.onclick = () => loadFromServer(srv.id);
-    els.serverList.appendChild(b);
-  });
-}
-function markServerActive(providerId) {
-  els.serverList.querySelectorAll(".chip").forEach((c) =>
-    c.classList.toggle("active", c.dataset.provider === providerId));
-}
-async function loadFromServer(providerId) {
-  try {
-    const data = await invoke("api_sources", {
-      anilistId: currentDetails.anilistId, malId: currentDetails.malId || 0,
-      episode: currentEp, type: currentType, provider: providerId,
-    });
-    sourcesData = data;
-    markServerActive(providerId);
-    await loadSourcesIntoPlayer(data);
-  } catch (e) {
-    showPlayerError("Server " + providerId + " failed: " + e);
-  }
-}
-async function loadSourcesIntoPlayer(data) {
-  const master = data.sources?.[0]?.url;
-  if (!master) { showPlayerError("No stream URL returned for this episode."); return; }
-  skipState = {
-    intro: data.skips?.intro || null,
-    outro: data.skips?.outro || null,
-  };
-  await ensureProxyBase();
-  const video = els.video;
-  refreshTries = 0;
-  // remove old subtitle tracks
-  video.querySelectorAll("track").forEach((t) => t.remove());
-  els.playerError.classList.add("hidden");
-  els.playerLoading.classList.remove("hidden");
-  const resumeAt = store.get(progKey(currentDetails.anilistId, currentEp), 0);
-  if (window.Hls && Hls.isSupported()) {
-    hls = new Hls({ maxBufferLength: 60 });
-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      els.playerLoading.classList.add("hidden");
-      renderQualityChips();
-      renderAudioChips();
-      renderSubtitleChips(data.tracks || []);
-      if (resumeAt > 10 && video.duration && resumeAt < video.duration - 30) {
-        video.currentTime = resumeAt;
-        toast(`Resumed at ${fmtTime(resumeAt)}`);
-      }
-      video.play().catch(() => { /* user gesture needed */ });
-      pushHistory();
-    });
-    // Audio tracks arrive after the audio playlist loads, sometimes
-    // after MANIFEST_PARSED — re-render the picker when they do.
-    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, renderAudioChips);
-    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, renderAudioChips);
-
-    hls.on(Hls.Events.ERROR, (_e, err) => {
-      if (!err.fatal) return;
-      // Media errors (e.g. bufferAppendError — an MSE/SourceBuffer
-      // hiccup, seen intermittently under WebKitGTK) are usually
-      // recoverable: hls.js flushes the buffer and resumes. Try once
-      // per load; if it happens again, show the error overlay.
-      if (err.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        if (!hls._mediaRecovered) {
-          hls._mediaRecovered = true;
-          try {
-            hls.recoverMediaError();
-            return;
-          } catch {}
-        }
-      }
-      if (err.type === Hls.ErrorTypes.NETWORK_ERROR && refreshTries < 1) {
-        // Token expired (sources live ~240s) or CDN hiccup: re-fetch once.
-        refreshTries++;
-        hls.destroy(); hls = null;
-        toast("Stream expired — refreshing…");
-        loadFromServer(currentProviderId());
-      } else if (err.type === Hls.ErrorTypes.NETWORK_ERROR) {
-        showPlayerError("Network error loading the stream. Try another server.");
-      } else {
-        showPlayerError("Playback error: " + (err.details || err.type));
-      }
-    });
-    hls.loadSource(proxyUrl(master));
-    hls.attachMedia(video);
-  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    video.src = proxyUrl(master);
-    video.addEventListener("loadedmetadata", () => {
-      els.playerLoading.classList.add("hidden");
-      renderSubtitleChips(data.tracks || []);
-      if (resumeAt > 10 && resumeAt < video.duration - 30) video.currentTime = resumeAt;
-      video.play().catch(() => {});
-      pushHistory();
-    }, { once: true });
-  } else {
-    showPlayerError("This system cannot play HLS streams (hls.js unavailable).");
-  }
-}
-function currentProviderId() {
-  const active = els.serverList.querySelector(".chip.active");
-  return active ? active.dataset.provider : (serverOrder()[0]?.id || "shiro");
-}
-function showPlayerError(msg) {
-  els.playerLoading.classList.add("hidden");
-  els.playerError.textContent = msg;
-  els.playerError.classList.remove("hidden");
-}
-function renderQualityChips() {
-  els.qualityList.innerHTML = "";
-  if (!hls || !hls.levels?.length) return;
-  const mk = (label, idx) => {
-    const b = document.createElement("button");
-    b.className = "chip" + (idx === -1 && hls.nextLevel === -1 ? " active" : "") + (idx >= 0 && hls.nextLevel === idx ? " active" : "");
-    b.textContent = label;
-    b.onclick = () => {
-      hls.nextLevel = idx;
-      els.qualityList.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
-      b.classList.add("active");
-    };
-    els.qualityList.appendChild(b);
-  };
-  mk("Auto", -1);
-  hls.levels.forEach((lv, i) => mk(`${lv.height}p`, i));
-}
-function renderAudioChips() {
-  els.audioList.innerHTML = "";
-  if (!hls || !hls.audioTracks?.length) return;
-  hls.audioTracks.forEach((tr, i) => {
-    const b = document.createElement("button");
-    b.className = "chip" + (hls.audioTrack === i ? " active" : "");
-    b.textContent = tr.name || tr.lang || `Audio ${i + 1}`;
-    b.onclick = () => {
-      hls.audioTrack = i;
-      els.audioList.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
-      b.classList.add("active");
-    };
-    els.audioList.appendChild(b);
-  });
-}
-function renderSubtitleChips(tracks) {
-  els.subList.innerHTML = "";
-  const off = document.createElement("button");
-  off.className = "chip active";
-  off.textContent = "Off";
-  off.onclick = () => {
-    els.video.querySelectorAll("track").forEach((t) => { t.track.mode = "disabled"; });
-    els.subList.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
-    off.classList.add("active");
-  };
-  els.subList.appendChild(off);
-  tracks.forEach((tr) => {
-    const b = document.createElement("button");
-    b.className = "chip";
-    b.textContent = tr.label || tr.lang || "Subtitle";
-    b.onclick = async () => {
-      try {
-        const raw = await invoke("fetch_text", { url: tr.url });
-        const vtt = convertSubtitle(raw, tr.url);
-        const blob = new Blob([vtt], { type: "text/vtt" });
-        els.video.querySelectorAll("track").forEach((t) => t.remove());
-        const trackEl = document.createElement("track");
-        trackEl.kind = "subtitles";
-        trackEl.label = tr.label || tr.lang || "English";
-        trackEl.srclang = tr.lang || "en";
-        trackEl.src = URL.createObjectURL(blob);
-        els.video.appendChild(trackEl);
-        trackEl.addEventListener("load", () => { trackEl.track.mode = "showing"; });
-        // some webviews need the mode set after a tick
-        setTimeout(() => { if (trackEl.track) trackEl.track.mode = "showing"; }, 300);
-        els.subList.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
-        b.classList.add("active");
-      } catch (e) {
-        toast("Subtitle failed: " + e);
-      }
-    };
-    els.subList.appendChild(b);
-    if (tr.default) setTimeout(() => b.click(), 400);
-  });
-}
-function renderSideEpisodes() {
-  if (!currentDetails) return;
-  els.sideTitle.textContent = `${titleOf(currentDetails)} — Episodes`;
-  els.sideSub.classList.toggle("active", currentType === "sub");
-  els.sideDub.classList.toggle("active", currentType === "dub");
-  const counts = epCounts();
-  const n = counts[currentType];
-  els.sideEpGrid.innerHTML = "";
-  for (let ep = 1; ep <= n; ep++) {
-    const b = document.createElement("button");
-    b.textContent = ep;
-    if (ep === currentEp && !els["view-player"].classList.contains("hidden")) b.classList.add("current");
-    b.onclick = () => playEpisode(ep);
-    els.sideEpGrid.appendChild(b);
-  }
-}
-function pushHistory() {
-  if (!currentDetails) return;
-  const h = historyList().filter((x) => x.anilistId !== currentDetails.anilistId);
-  h.unshift({
-    anilistId: currentDetails.anilistId, malId: currentDetails.malId,
-    title: titleOf(currentDetails), cover: coverOf(currentDetails),
-    episode: currentEp, type: currentType, at: Date.now(),
-  });
-  store.set("as_history", h.slice(0, 20));
-  const watched = store.get(`as_watched_${currentDetails.anilistId}`, []);
-  if (!watched.includes(currentEp)) {
-    watched.push(currentEp);
-    store.set(`as_watched_${currentDetails.anilistId}`, watched);
-  }
-}
-function saveProgress() {
-  const v = els.video;
-  if (!currentDetails || !v || !isFinite(v.currentTime) || v.currentTime < 5) return;
-  if (v.duration && v.currentTime > v.duration - 20) {
-    store.set(progKey(currentDetails.anilistId, currentEp), 0); // finished
-  } else {
-    store.set(progKey(currentDetails.anilistId, currentEp), Math.floor(v.currentTime));
-  }
-}
-
-// ---------- player controls ----------
-const video = els.video;
-els.btnPlay.onclick = () => { if (video.paused) video.play(); else video.pause(); };
-video.addEventListener("play", () => { els.btnPlay.textContent = "⏸"; });
-video.addEventListener("pause", () => { els.btnPlay.textContent = "▶"; saveProgress(); });
-video.addEventListener("click", () => { if (video.paused) video.play(); else video.pause(); });
-video.addEventListener("dblclick", () => toggleFullscreen());
-video.addEventListener("timeupdate", () => {
-  if (video.duration) {
-    els.seekBar.value = Math.floor((video.currentTime / video.duration) * 1000);
-    els.timeLabel.textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
-  }
-  // skip intro / outro
-  const t = video.currentTime;
-  let label = null, end = null;
-  if (skipState.intro && t >= skipState.intro.start && t < skipState.intro.end) { label = "Skip Intro"; end = skipState.intro.end; }
-  else if (skipState.outro && t >= skipState.outro.start && t < skipState.outro.end) { label = "Skip Outro"; end = skipState.outro.end; }
-  if (label) {
-    els.skipBtn.textContent = label;
-    els.skipBtn.onclick = () => { video.currentTime = end; };
-    els.skipBox.classList.remove("hidden");
-  } else els.skipBox.classList.add("hidden");
-  if (Date.now() - progressTimer > 5000) { progressTimer = Date.now(); saveProgress(); }
-});
-video.addEventListener("ended", () => {
-  saveProgress();
-  const counts = epCounts();
-  if (currentEp < counts[currentType]) playEpisode(currentEp + 1);
-});
-els.seekBar.addEventListener("input", () => {
-  if (video.duration) video.currentTime = (els.seekBar.value / 1000) * video.duration;
-});
-els.btnMute.onclick = () => { video.muted = !video.muted; els.btnMute.textContent = video.muted ? "🔇" : "🔊"; };
-els.volBar.addEventListener("input", () => { video.volume = els.volBar.value / 100; video.muted = false; els.btnMute.textContent = "🔊"; });
-function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else els.playerWrap.requestFullscreen?.();
-}
-els.btnFull.onclick = toggleFullscreen;
-els.btnPrevEp.onclick = () => { if (currentEp > 1) playEpisode(currentEp - 1); };
-els.btnNextEp.onclick = () => {
-  const counts = epCounts();
-  if (currentEp < counts[currentType]) playEpisode(currentEp + 1);
-  else toast("No next episode.");
-};
-els.backBtn.onclick = () => { stopPlayback(); openDetails(currentDetails.anilistId); };
-window.addEventListener("beforeunload", saveProgress);
-
-// ---------- nav ----------
-els.navHome.onclick = () => { stopPlayback(); loadHome(); };
-els.brand.onclick = () => { stopPlayback(); loadHome(); };
-els.navMyList.onclick = () => { stopPlayback(); renderMyList(); };
-
-// ---------- boot ----------
 (async function boot() {
+  applyAppearance();
+  Subs.applySubtitleStyle(settings.subStyle);
+  renderSearchGenreChips();
+  renderRecentSearches();
   try { await ensureProxyBase(); } catch (e) { console.warn("HLS proxy not ready yet:", e); }
   loadHome();
+  setTimeout(() => {
+    els.splash.classList.add("hidden");
+    // No account yet: the Auth screen (auth.js) takes over; the shell
+    // stays hidden until the user picks sign-in / create / guest.
+    if (settings.account) els.shell.classList.remove("hidden");
+  }, 500);
+  // update check on launch (sheet is skippable, "Skip Version" remembered)
+  setTimeout(() => checkUpdates(true), 2500);
 })();

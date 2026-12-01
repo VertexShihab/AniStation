@@ -4,6 +4,34 @@ Tauri v2 (Rust) desktop app for AniStation (Android v3.5.1), built from the
 APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 `API_MAP.md`). **Local source only — no GitHub repo, no Drive upload.**
 
+## Status: v0.2.0 — full-app rebuild from the real app (2026-12-01)
+
+- Sidebar app shell (Home / Schedule / My List / Downloads / You),
+  splash, offline cache + offline chip, update check + update sheet.
+- Home feed in the real app's order (heroes, Watch History, Trending,
+  Popular), genre-chip filtering, Schedule (AniList AiringSchedule +
+  nextAiringEpisode fallback + local cache), Details with inline player
+  (AniFam layout, AniStation style) + mini-player, My List with
+  statuses, Watch History page, real Downloads with offline playback
+  (Rust proxy serves saved segments) + bulk download with range picker,
+  advanced Search filters, You page with ALL sub-pages (Import/Export,
+  Backup & Restore with real `.anistationbackup` files, Connected apps
+  — local-only, honest; About, Donate, Bug report, Content settings,
+  Experimental, Appearance dark/light/system, Check for Updates, Player
+  / Notification / Subtitle / Download settings, Haptics, Adult, Clear
+  data). See `../anistation/VIDEO_ANALYSIS.md` (§1–§14) for the spec.
+- **Playback core unchanged from v0.1.0** (api.rs + hls.rs proxy +
+  decryption) and re-verified on the VM — see Verification log below.
+- **Auth (§15):** first launch shows the Auth screen (Google via browser
+  + PKCE, Create local account, Continue as guest). Rust holds a P-256
+  device keypair + installation file and signs every API request with
+  real ECDSA `X-AniStation-*` headers; best-effort register attempt once
+  on first launch (body shape uncracked — failure is recorded, never
+  faked). Cloud buttons show the app's own honest strings when not
+  signed in. NOTE for VM verification: the app now boots to the Auth
+  screen — pick "Continue as guest" to reach Home.
+- Local source only — no GitHub repo, no Drive upload (per task).
+
 ## Status: v0.1.0 — playback PROVEN on the VM (2026-12-01)
 
 - Home / Search (+ live suggestions) / Details / Episodes / Player all work
@@ -122,9 +150,30 @@ run the binary with `DISPLAY=:99`).
   so only the shiro-family streams show Native/English.
 - **Sources tokens expire in ~240 s**; the player refreshes sources once
   on a fatal network error ("Stream expired — refreshing…").
-- Not in v1 (by design): sign-in/Google sync, downloads, Chromecast,
-  Discord presence, schedule page. Episode counts come from the details
-  response (`availability` sub/dub).
+- **Schedule on this VM:** AniList GraphQL 403s the VM's egress IP, so the
+  schedule page uses the fallback path here (nextAiringEpisode from the
+  details API) and says so on the page. On the user's PC AniList should
+  work and the page will say "Live from AniList".
+- **AniList username import** also needs AniList reachable — same 403 on
+  this VM, works on a residential PC. The import page says so on failure.
+- **"Update Now"** opens the GitHub releases page in the system browser:
+  the updates feed is the Android app's, and desktop builds are published
+  from the repo. If no newer desktop build exists there, there is nothing
+  to download yet.
+- **"Change location"** in Download settings asks for a full path typed in
+  (no native folder picker — the app has no dialog plugin); the path is
+  validated by Rust before it is saved.
+- Not in v0.2 (by design): server-side Google sign-in / cloud backup &
+  sync (the app's server holds the OAuth secret and the cloud endpoints
+  were not recovered — the Auth screen is honest about this), AniList/MAL
+  OAuth, Chromecast, Discord presence, in-app ads. Episode counts come
+  from the details response (`availability` sub/dub).
+- **Provider hosts change:** mimi's streams now come from
+  `fetch.nexabloom.top` with `Referer: https://megaplay.buzz/` (was
+  flixcloud.cc in v0.1.0). The proxy uses the per-playback headers from
+  the sources response, so it follows the provider — no hardcoded host.
+  Verified live: mimi master fetches 200 through the proxy with the
+  current headers, 403 with the old flixcloud ones.
 
 ## Windows installer — next step (GitHub Actions)
 
@@ -174,14 +223,32 @@ anistation-desktop/
 ├── README.md
 ├── BUILD.md                  # this file
 ├── screenshots/              # VM verification screenshots
-│   ├── 00-home.png           # Home: Continue Watching + Recent + Trending
-│   ├── 01-player-mimi.png    # mimi ep 1 playing, 0:24 / 24:37
-│   ├── 02-player-shiro.png   # shiro ep 2 playing, 0:35 / 24:36, Skip Intro
-│   └── 03-player-shiro-early.png
+│   ├── 00-home.png           # v0.1.0 home
+│   ├── 01-player-mimi.png    # v0.1.0 mimi ep 1 playing, 0:24 / 24:37
+│   ├── 02-player-shiro.png   # v0.1.0 shiro ep 2 playing, 0:35 / 24:36
+│   ├── 03-player-shiro-early.png
+│   ├── v2-00-auth.png      # v0.2.0 screenshots (see Verification log)
+│   ├── v2-01-home.png      # dark home, hero + Watch History + Trending
+│   ├── v2-02-schedule.png  # Fri Dec 04, both entries UPCOMING
+│   ├── v2-03-player.png    # mimi ep 1 resumed 8:44, playing 9:03/24:37
+│   ├── v2-03b-player-shiro.png  # shiro after server switch, 9:25/24:37
+│   ├── v2-04-mylist.png    # ONE PIECE card, status chips
+│   ├── v2-05-downloads.png # ONE PIECE · 1 episode · 1 downloaded
+│   ├── v2-05b-offline-playback.png  # downloaded ep 1 playing, 9:50/24:37
+│   ├── v2-06-you.png       # You page (Guest profile + sections)
+│   ├── v2-07-player-settings.png  # gear sheet: quality/server/speed
+│   ├── v2-08-subtitle-settings.png  # live preview + style controls
+│   └── v2-09-search-filters.png  # genre chips + readable selects
 ├── src/
-│   ├── index.html
-│   ├── styles.css
-│   ├── app.js                # home/search/details/player, hls.js wiring
+│   ├── index.html            # sidebar shell, all views, sheets, modals
+│   ├── styles.css            # black #000 theme + light theme
+│   ├── subtitles.js          # ASS/SRT -> WebVTT + live subtitle styling
+│   ├── app.js                # boot, settings, home, search, schedule
+│   ├── player.js             # AniFam-style player + mini-player + offline play
+│   ├── details.js            # details page, episodes, bulk download
+│   ├── library.js            # My List, History, Downloads (+ per-anime list)
+│   ├── settings.js           # You page + all sub-pages
+│   ├── assets/profile.jpg    # user's own photo, used as profile avatar
 │   └── vendor/hls.min.js     # hls.js v1.6.5 (vendored, no CDN)
 └── src-tauri/
     ├── Cargo.toml            # tauri 2, reqwest (rustls-tls-native-roots),
@@ -191,10 +258,15 @@ anistation-desktop/
     └── src/
         ├── main.rs           # windows_subsystem, session UUID, proxy start
         ├── api.rs            # ApiClient + Tauri commands
-        └── hls.rs            # loopback proxy, playlist decrypt/rewrite, tests
+        ├── hls.rs            # loopback proxy, playlist decrypt/rewrite, tests
+        ├── schedule.rs       # AniList AiringSchedule + fallback + cache
+        └── downloads.rs      # download manifest, background downloads,
+                              # disk usage, save_text_file, clear_cache
 ```
 
 ## Verification log (2026-12-01, VM)
+
+### v0.1.0 (earlier same day)
 
 | Check | Result |
 |---|---|
@@ -208,4 +280,79 @@ anistation-desktop/
 | Home / search / details (Xvfb) | live data, covers via TMDB fallback |
 | shiro ep 2 in-app | playing 0:35 / 24:36 |
 | mimi ep 1 in-app | playing 0:24 / 24:37 |
+
+### v0.2.0 (final, after all fixes below)
+
+| Check | Result |
+|---|---|
+| `cargo check` | clean |
+| `cargo clippy --all-targets` | 0 warnings |
+| `cargo fmt --check` | clean |
+| `cargo test` | **24 passed, 0 failed, 2 ignored** |
+| `cargo test -- --ignored` (live home, incl. signed headers) | **2 passed** |
+| `node --check` (app/player/details/library/settings/auth/subtitles.js) | all OK |
+| `cargo tauri build --debug` | `.deb` 62.29 MiB, `.AppImage` 129.71 MiB |
+| Auth screen | logo, Google / Create account / Continue as guest |
+| Home (dark + light) | hero, Watch History, Trending; guest + Dark persist |
+| Schedule | day chips Tue Dec 01–Mon Dec 07, fallback note; Fri Dec 04 entries UPCOMING |
+| Search filters | genre chips + Format/Status/Season/Year/Sort selects readable |
+| Details | poster, meta, Watch / In your list / Download, tabs, episode rows |
+| Player (mimi ep 1 sub) | **resumed at 8:44, playing 9:03 / 24:37** |
+| Player settings sheet (gear) | Quality Auto/1080p, Server mimi/shiro/kuro/sora, speed, Auto Skip OFF, Auto Next ON |
+| Server switch mimi → shiro | playing 9:25 / 24:37, resume carried over |
+| My List | ONE PIECE card, status chips, "Plan to watch" |
+| Downloads | ONE PIECE · 1 episode · 1 downloaded (446 MB · 1080p) |
+| Offline playback | downloaded ep 1 plays from disk, **9:50 / 24:37**, title "(Downloaded)" |
+| You page | Guest profile (user's photo), all APP + PREFERENCES rows |
+| Subtitle settings | live preview ("I'm going to be the King of the Pirates!") + font/size/position/outline/background/colour controls |
+
+### Bugs found by VM verification and fixed in v0.2.0
+
+1. **Schedule status** (`app.js`): future episodes showed "AIRED" — the
+   `aired` variable was computed but never used. Now
+   `AIRING` / `AIRED` / `UPCOMING` (new accent-coloured `.tl-status.upcoming`).
+2. **Hero title in light theme** (`styles.css`): inherited dark text on
+   the dark banner gradient — now explicitly white.
+3. **Native `<select>` white-on-white in dark theme** (`styles.css`):
+   added `color-scheme: dark` / `light` + a base select/input/textarea rule.
+4. **CRITICAL — player.js IIFE killed at load** (`player.js`): `q("#miniClose")`
+   searched inside the player wrap, but `#miniClose` lives in `#miniPlayer`
+   in index.html → `TypeError` before `window.Player` was set; Watch and
+   episode rows silently did nothing. Fixed to use the shared `els` map.
+5. **CRITICAL — `.p-center` swallowed all top-bar clicks** (`styles.css`):
+   `position:absolute; inset:0` layer at the same z-index as `.p-top`, later
+   in DOM order, intercepted Back / Mini / CC / Gear. Fixed with
+   `pointer-events:none` on the layer, `auto` on its buttons. Real bug —
+   would fail identically on the user's PC.
+6. **Player top bar hidden behind the sticky appbar after auto-scroll**
+   (`styles.css`): `scrollIntoView` put the player top under the appbar.
+   Fixed with `scroll-margin-top: 70px` on `#playerSlot`.
+7. **Resume never fired** (`player.js`): the resume seek ran on
+   `MANIFEST_PARSED`, where `video.duration` is still NaN. Now stored as
+   `pendingResume` and applied on `loadedmetadata` (online + offline paths).
+   Verified: "Resumed at 8:44" toast, playback continued from there.
+8. **Kebab "Download episode" silently did nothing** (`details.js`): it
+   called `Player.downloadEpisode`, which no-ops when the player `ctx` is
+   null (re-opening Details stops inline playback). Now uses the details
+   page's own `currentDetails` (`downloadOne()`); `downloadEpisode` toasts
+   instead of silently returning.
+9. **`dl_start` arg name** (`details.js`, `player.js` — 4 call sites):
+   frontend passed `type_:` but Tauri strips the trailing underscore, so
+   the command expects `type` ("missing required key type"). All four
+   sites now pass `type:`. Same fix covers bulk download + player downloads.
+10. **My List card title "Unknown"** (`app.js`): `titleOf()` only handled
+    the API's title object, but stored entries keep a plain string title.
+    Now accepts both.
+
+### One unresolved observation (VM only, not conclusively diagnosed)
+
+One playback attempt (first Watch click of the 18:33 session) sat on the
+loading spinner at 0:00/0:00 for ~7 minutes with no error; a second Watch
+click on the same episode loaded and played within ~12 s (and every later
+load worked). The API answered 200 in 1.5 s during the stall and the proxy
+served other masters fine, so the stall was not a dead API or proxy. Most
+likely a slow first contact with mimi's new CDN host
+(`fetch.nexabloom.top`, see caveats) or a stalled first manifest fetch;
+it did not reproduce. If it recurs on the PC, the player shows the error
+overlay after one refresh retry — report the server + time.
 | Proxy chain (fresh sources, curl/openssl) | master → variant → key.bin → segment AES-128 decrypt = valid TS (0x47 sync, 7022 packets) |

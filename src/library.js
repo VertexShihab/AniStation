@@ -1,0 +1,225 @@
+/* AniStation Desktop v0.2.0 — My List, Watch History, Downloads.
+ * My List: poster grid + status filter chips (Watching / Plan to watch /
+ * Completed / On hold / Dropped / Rewatching); each item keeps its status
+ * (change it from the card's status menu). Watch History: full list,
+ * newest first, Clear history. Downloads: real offline episodes —
+ * grouped by anime; tapping an anime opens its per-anime DownloadList
+ * (episode state: downloaded / queued / progress / size + delete).
+ * Offline playback goes through the Rust loopback proxy:
+ * <proxy>/dl/<id>/master.m3u8 (see downloads.rs / hls.rs). */
+(function () {
+  const LIST_STATUSES = ["All", "Watching", "Plan to watch", "Completed", "On hold", "Dropped", "Rewatching"];
+  let myListFilter = "All";
+
+  /* ---------- My List ---------- */
+  window.renderMyList = function () {
+    if (window.Player) Player.stopIfPlaying();
+    showView("view-mylist");
+    els.appbarTitle.textContent = "";
+    const filters = $("mylistFilters");
+    filters.innerHTML = "";
+    LIST_STATUSES.forEach((s) => {
+      const b = document.createElement("button");
+      b.className = "chip" + (myListFilter === s ? " active" : "");
+      b.textContent = s;
+      b.onclick = () => { myListFilter = s; renderMyList(); };
+      filters.appendChild(b);
+    });
+    const grid = $("cardsMyList");
+    grid.innerHTML = "";
+    let list = Object.values(myList());
+    if (myListFilter !== "All") list = list.filter((it) => (it.listStatus || "Plan to watch") === myListFilter);
+    list.forEach((it) => {
+      const card = cardEl(it);
+      const badge = document.createElement("div");
+      badge.className = "s";
+      badge.textContent = it.listStatus || "Plan to watch";
+      badge.style.cssText = "cursor:pointer;color:var(--muted)";
+      badge.title = "Change status";
+      badge.onclick = (e) => {
+        e.stopPropagation();
+        openStatusMenu(e, it);
+      };
+      card.appendChild(badge);
+      grid.appendChild(card);
+    });
+    $("mylistEmpty").classList.toggle("hidden", list.length > 0 || Object.keys(myList()).length > 0);
+    if (Object.keys(myList()).length === 0) $("mylistEmpty").classList.remove("hidden");
+  };
+  function openStatusMenu(e, item) {
+    const menu = els.kebabMenu;
+    menu.innerHTML = "";
+    ["Watching", "Plan to watch", "Completed", "On hold", "Dropped", "Rewatching"].forEach((s) => {
+      const b = document.createElement("button");
+      b.textContent = (item.listStatus === s ? "✓ " : "") + s;
+      b.onclick = () => {
+        menu.classList.add("hidden");
+        const list = myList();
+        if (list[item.anilistId]) {
+          list[item.anilistId].listStatus = s;
+          store.set("as_mylist", list);
+          renderMyList();
+          toast(`Marked as ${s}`);
+        }
+      };
+      menu.appendChild(b);
+    });
+    const rm = document.createElement("button");
+    rm.textContent = "Remove from list";
+    rm.onclick = () => {
+      menu.classList.add("hidden");
+      const list = myList();
+      delete list[item.anilistId];
+      store.set("as_mylist", list);
+      renderMyList();
+    };
+    menu.appendChild(rm);
+    menu.style.left = Math.min(e.clientX, window.innerWidth - 220) + "px";
+    menu.style.top = e.clientY + "px";
+    menu.classList.remove("hidden");
+  }
+
+  /* ---------- Watch History ---------- */
+  window.renderHistory = function () {
+    if (window.Player) Player.stopIfPlaying();
+    showView("view-history");
+    els.appbarTitle.textContent = "";
+    const list = $("historyList");
+    list.innerHTML = "";
+    const h = historyList();
+    h.forEach((it) => {
+      const prog = getProgress(it.anilistId, it.episode);
+      const dur = (it.duration || 0) * 60;
+      const pct = dur > 0 && prog > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
+      const left = dur > 0 && prog > 0 ? `Episode ${it.episode} • ${Math.max(0, Math.round((dur - prog) / 60))}m left` : `Episode ${it.episode} • ${it.type || "sub"}`;
+      const row = document.createElement("div");
+      row.className = "history-row";
+      row.innerHTML = `<img src="${esc(imgUrl(it.cover || ""))}" data-raw="${esc(it.cover || "")}" alt="" loading="lazy">
+        <div class="h-info"><div class="h-title">${esc(it.title)}</div>
+        <div class="h-sub">${esc(left)} · ${esc(relTime(it.at))}</div>
+        ${pct > 0 ? `<div class="h-prog"><i style="width:${pct}%"></i></div>` : ""}</div>`;
+      row.onclick = () => openDetails(it.anilistId);
+      list.appendChild(row);
+    });
+    $("historyEmpty").classList.toggle("hidden", h.length > 0);
+  };
+  $("clearHistoryBtn").onclick = async () => {
+    if (await confirmDialog("Clear history?", "This removes all watch history and resume positions.", "Clear")) {
+      store.set("as_history", []);
+      Object.keys(localStorage).filter((k) => k.startsWith("as_prog_") || k.startsWith("as_watched_"))
+        .forEach((k) => store.del(k));
+      renderHistory();
+      toast("History cleared");
+    }
+  };
+
+  /* ---------- Downloads ---------- */
+  let dlPoll = 0;
+  let dlItems = [];
+  window.renderDownloads = async function () {
+    if (window.Player) Player.stopIfPlaying();
+    showView("view-downloads");
+    els.appbarTitle.textContent = "";
+    try {
+      const d = await invoke("get_download_dir");
+      $("dlDirLine").textContent = "Location: " + (d.dir || d || "");
+    } catch { $("dlDirLine").textContent = ""; }
+    await refreshDownloads();
+    clearInterval(dlPoll);
+    dlPoll = setInterval(async () => {
+      if (currentView !== "view-downloads" || document.querySelector("#view-downloads").classList.contains("hidden")) return;
+      const before = JSON.stringify(dlItems);
+      await refreshDownloads(true);
+      if (JSON.stringify(dlItems) !== before) renderDownloadList();
+    }, 2000);
+  };
+  async function refreshDownloads(quiet) {
+    try {
+      dlItems = await invoke("dl_list");
+    } catch (e) {
+      if (!quiet) toast("Downloads unavailable: " + e);
+      dlItems = [];
+    }
+    renderDownloadList();
+  }
+  function renderDownloadList() {
+    const listEl = $("dlList");
+    listEl.innerHTML = "";
+    $("dlEmpty").classList.toggle("hidden", dlItems.length > 0);
+    // group by anime
+    const groups = {};
+    dlItems.forEach((d) => {
+      const k = d.anilistId;
+      groups[k] = groups[k] || { anilistId: d.anilistId, title: d.title, cover: d.cover, eps: [] };
+      groups[k].eps.push(d);
+    });
+    Object.values(groups).forEach((g) => {
+      g.eps.sort((a, b) => a.episode - b.episode);
+      const done = g.eps.filter((e) => e.status === "done").length;
+      const row = document.createElement("div");
+      row.className = "dl-row";
+      row.style.cursor = "pointer";
+      row.innerHTML = `<img src="${esc(imgUrl(g.cover || ""))}" data-raw="${esc(g.cover || "")}" alt="" loading="lazy">
+        <div class="dl-info"><div class="dl-title">${esc(g.title)}</div>
+        <div class="dl-sub">${g.eps.length} episode${g.eps.length > 1 ? "s" : ""} · ${done} downloaded</div></div>
+        <span class="chev" style="color:var(--muted)">›</span>`;
+      row.onclick = () => openDownloadList(g);
+      listEl.appendChild(row);
+    });
+  }
+  /* Per-anime DownloadList: per-episode state + delete + play offline. */
+  function openDownloadList(group) {
+    openSubPage(`${group.title} — Downloads`, (body) => {
+      body.innerHTML = "";
+      group.eps.forEach((d) => {
+        const row = document.createElement("div");
+        row.className = "dl-row";
+        const pct = d.sizeBytes > 0 ? Math.round((d.downloadedBytes / d.sizeBytes) * 100) : 0;
+        const state = d.status === "done" ? `Downloaded · ${fmtBytes(d.sizeBytes)}${d.quality ? " · " + esc(d.quality) : ""}`
+          : d.status === "error" ? `Failed: ${esc(d.error || "unknown error")}`
+          : `Downloading… ${pct}% (${fmtBytes(d.downloadedBytes)} / ${fmtBytes(d.sizeBytes)})`;
+        row.innerHTML = `<img src="${esc(imgUrl(group.cover || ""))}" data-raw="${esc(group.cover || "")}" alt="" loading="lazy">
+          <div class="dl-info"><div class="dl-title">Episode ${d.episode} (${esc(d.type_ || "sub")})</div>
+          <div class="dl-sub">${state}</div>
+          ${d.status === "downloading" ? `<div class="dl-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
+          ${d.status === "done" ? `<button class="btn small" data-play="1">▶ Play</button>` : ""}
+          <button class="btn small" data-del="1">Delete</button>`;
+        row.querySelector("[data-del]").onclick = async () => {
+          if (await confirmDialog("Delete download?", `Delete Episode ${d.episode} of ${group.title} from this device?`, "Delete")) {
+            await invoke("dl_delete", { id: d.id });
+            await refreshDownloads();
+            openDownloadList({ ...group, eps: dlItems.filter((x) => x.anilistId === group.anilistId) });
+            toast("Download deleted");
+          }
+        };
+        const playBtn = row.querySelector("[data-play]");
+        if (playBtn) playBtn.onclick = () => playOffline(d);
+        body.appendChild(row);
+      });
+      if (!group.eps.length) body.innerHTML = `<p class="muted">No episodes downloaded for this anime.</p>`;
+      const back = document.createElement("button");
+      back.className = "btn small";
+      back.textContent = "← All downloads";
+      back.style.marginTop = "14px";
+      back.onclick = () => renderDownloads();
+      body.appendChild(back);
+    });
+  }
+  /* Offline playback: the Rust proxy serves the saved playlist + segments. */
+  async function playOffline(d) {
+    try {
+      await ensureProxyBase();
+      const url = `${proxyBase}/dl/${encodeURIComponent(d.id)}/master.m3u8`;
+      // open the details page for context, then hand the local URL to the player
+      const det = await invoke("api_details", { id: String(d.anilistId) }).catch(() => null);
+      if (!det) { toast("Could not load anime details."); return; }
+      openDetails(d.anilistId);
+      setTimeout(() => {
+        if (window.Player?.playOffline) Player.playOffline(det, d, url);
+        else toast("Offline player not ready — try again.");
+      }, 600);
+    } catch (e) {
+      toast("Offline playback failed: " + e);
+    }
+  }
+})();

@@ -11,6 +11,8 @@
 //! "status": "OK"}`. The commands below return the inner `data` value so
 //! the frontend works with the plain API shapes.
 
+use crate::auth::{AuthState, DeviceIdentity};
+use crate::downloads::DownloadsState;
 use crate::hls::{decode_b64url_key, PlaybackCtx, ProxyState};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -29,6 +31,10 @@ pub struct ApiClient {
     /// Per-install session UUID (`X-AniStation-Session`). Set once in
     /// `setup` (after the app data dir is known); read on every request.
     pub session: RwLock<String>,
+    /// Per-install device identity (P-256 keypair, `auth.rs`). When set,
+    /// requests carry REAL signed headers (method "b"); when absent the
+    /// client falls back to the v0.1.0 dummy headers.
+    pub identity: RwLock<Option<Arc<DeviceIdentity>>>,
 }
 
 impl ApiClient {
@@ -40,6 +46,7 @@ impl ApiClient {
         Self {
             client,
             session: RwLock::new(session),
+            identity: RwLock::new(None),
         }
     }
 
@@ -49,30 +56,76 @@ impl ApiClient {
         }
     }
 
-    fn session(&self) -> String {
-        self.session.read().map(|g| g.clone()).unwrap_or_default()
+    pub fn set_identity(&self, identity: Arc<DeviceIdentity>) {
+        if let Ok(mut guard) = self.identity.write() {
+            *guard = Some(identity);
+        }
     }
 
-    fn now_millis() -> String {
-        SystemTime::now()
+    /// The device identity, if one was loaded (set in `setup`).
+    pub fn identity(&self) -> Option<Arc<DeviceIdentity>> {
+        self.identity.read().ok().and_then(|g| g.clone())
+    }
+
+    /// Stable installation/device id, when an identity is loaded.
+    pub fn device_id(&self) -> Option<String> {
+        self.identity().map(|i| i.installation_id.clone())
+    }
+
+    /// `"signed"` when requests carry real ECDSA proofs, `"dummy"` when
+    /// no identity is loaded and the v0.1.0 fallback headers are used.
+    pub fn headers_mode(&self) -> &'static str {
+        if self.identity().is_some() {
+            "signed"
+        } else {
+            "dummy"
+        }
+    }
+
+    /// The four `X-AniStation-*` header values for one request:
+    /// `(session, request-id, time-millis, proof)`.
+    ///
+    /// With an identity loaded this is the real method-"b" signature:
+    /// Session = installation id, Request = fresh per-request UUID,
+    /// Time = epoch millis, Proof = base64(DER ECDSA signature of
+    /// `ANISTATION-REQUEST-1\n<request-id>\n<millis>`). Without one it
+    /// is the v0.1.0 dummy (session UUID in every field). The header
+    /// mapping is a best reconstruction — see `auth.rs`.
+    pub fn signed_headers(&self) -> (String, String, String, String) {
+        let identity = self.identity();
+        let session = identity
+            .as_ref()
+            .map(|i| i.installation_id.clone())
+            .unwrap_or_else(|| self.session());
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis().to_string())
-            .unwrap_or_else(|_| "0".to_string())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let proof = match &identity {
+            Some(id) => id.sign_proof(&request_id, millis),
+            None => session.clone(),
+        };
+        (session, request_id, millis.to_string(), proof)
+    }
+
+    fn session(&self) -> String {
+        self.session.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     /// GET `API_BASE + path` with the AniStation headers; unwrap the
     /// `{"data": …}` envelope (or return the server's error message).
     pub async fn get(&self, path: &str) -> Result<Value, String> {
         let url = format!("{API_BASE}{path}");
-        let session = self.session();
+        let (session, request_id, time, proof) = self.signed_headers();
         let resp = self
             .client
             .get(&url)
             .header("User-Agent", APP_USER_AGENT)
             .header("X-AniStation-Session", &session)
-            .header("X-AniStation-Time", Self::now_millis())
-            .header("X-AniStation-Request", &session)
-            .header("X-AniStation-Proof", &session)
+            .header("X-AniStation-Time", &time)
+            .header("X-AniStation-Request", &request_id)
+            .header("X-AniStation-Proof", &proof)
             .send()
             .await
             .map_err(|e| format!("request to {path} failed: {e}"))?;
@@ -99,10 +152,13 @@ impl ApiClient {
     }
 }
 
-/// App state shared by commands: API client + HLS proxy state.
+/// App state shared by commands: API client + HLS proxy state +
+/// download state + Google sign-in flow state.
 pub struct AppState {
     pub api: ApiClient,
     pub proxy: Arc<ProxyState>,
+    pub downloads: DownloadsState,
+    pub auth: AuthState,
 }
 
 fn api<'a>(state: &'a State<'_, AppState>) -> &'a ApiClient {
@@ -199,6 +255,93 @@ pub async fn api_sources(
     Ok(data)
 }
 
+/// Update check (public endpoint, no AniStation headers needed).
+/// Returns the inner `data` object as-is.
+#[tauri::command]
+pub async fn api_updates(state: State<'_, AppState>) -> Result<Value, String> {
+    let url = format!(
+        "{API_BASE}/app/updates/check?currentVersionCode=8&platform=android&channel=prod&packageName=com.anistation.android&architecture=arm64-v8a"
+    );
+    let resp = state
+        .api
+        .client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("updates check failed: {e}"))?;
+    let status = resp.status();
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("bad JSON from updates check: {e}"))?;
+    if !status.is_success() {
+        return Err(body
+            .get("message")
+            .and_then(|m| m.as_str())
+            .map(|m| format!("HTTP {status}: {m}"))
+            .unwrap_or_else(|| format!("HTTP {status} from updates check")));
+    }
+    Ok(body.get("data").cloned().unwrap_or(Value::Null))
+}
+
+/// Advanced search: `GET /v2/anime/search` with query params built from
+/// the `filters` object. Only params present in `filters` are sent:
+/// `genres` (array of strings, comma-joined), `format`, `status`,
+/// `season`, `seasonYear` (number), `sort`, `adult` ("true"/"false").
+/// Returns the inner `data` as-is.
+#[tauri::command]
+pub async fn api_search_adv(
+    state: State<'_, AppState>,
+    query: String,
+    page: u32,
+    filters: Value,
+) -> Result<Value, String> {
+    let mut params: Vec<(String, String)> = vec![
+        ("query".to_string(), query),
+        ("page".to_string(), page.to_string()),
+        ("perPage".to_string(), "18".to_string()),
+    ];
+    if let Some(obj) = filters.as_object() {
+        if let Some(genres) = obj.get("genres").and_then(|v| v.as_array()) {
+            let list: Vec<String> = genres
+                .iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect();
+            if !list.is_empty() {
+                params.push(("genres".to_string(), list.join(",")));
+            }
+        }
+        for key in ["format", "status", "season", "sort"] {
+            if let Some(s) = obj.get(key).and_then(|v| v.as_str()) {
+                if !s.is_empty() {
+                    params.push((key.to_string(), s.to_string()));
+                }
+            }
+        }
+        if let Some(n) = obj.get("seasonYear").and_then(|v| v.as_i64()) {
+            params.push(("seasonYear".to_string(), n.to_string()));
+        }
+        if let Some(b) = obj.get("adult").and_then(|v| v.as_bool()) {
+            params.push(("adult".to_string(), b.to_string()));
+        } else if let Some(s) = obj.get("adult").and_then(|v| v.as_str()) {
+            if !s.is_empty() {
+                params.push(("adult".to_string(), s.to_string()));
+            }
+        }
+    }
+    let qs = params
+        .iter()
+        .map(|(k, v)| {
+            format!(
+                "{k}={}",
+                url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("&");
+    api(&state).get(&format!("/v2/anime/search?{qs}")).await
+}
+
 /// Fetch an arbitrary text URL (subtitle .ass/.srt files) with a browser
 /// UA. Used by the frontend's subtitle converter; keeps subtitle fetches
 /// out of the webview (no CORS issues).
@@ -281,5 +424,38 @@ mod tests {
         let first = &recent[0];
         assert!(first.get("anilistId").is_some());
         assert!(first.get("title").and_then(|t| t.get("romaji")).is_some());
+    }
+
+    /// Live smoke test: the real home endpoint through the real client
+    /// with REAL signed headers (device identity loaded, method "b").
+    /// This is the proof the signature change did not break the API:
+    /// the server checks header presence, not validity, so a real
+    /// ECDSA proof must still return 200. Ignored by default (needs
+    /// network); run with `cargo test -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_home_with_signed_headers() {
+        use crate::auth::DeviceIdentity;
+        let dir = std::env::temp_dir().join("anistation-live-signed-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let identity = DeviceIdentity::load_or_create(&dir);
+        let api = ApiClient::new(uuid::Uuid::new_v4().to_string());
+        api.set_identity(std::sync::Arc::new(identity.clone()));
+        assert_eq!(api.headers_mode(), "signed");
+        // The proof we send actually verifies under the device key.
+        let (session, request_id, time, proof) = api.signed_headers();
+        assert_eq!(session, identity.installation_id);
+        let millis: i64 = time.parse().expect("time is epoch millis");
+        assert!(identity.verify_proof(&request_id, millis, &proof));
+        let data = api
+            .get("/v2/anime/home")
+            .await
+            .expect("home endpoint works with signed headers");
+        let recent = data
+            .get("recent")
+            .and_then(|r| r.as_array())
+            .expect("recent[]");
+        assert!(!recent.is_empty(), "home has recent items");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

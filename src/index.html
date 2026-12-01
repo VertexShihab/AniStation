@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,115 +8,242 @@
 <script src="vendor/hls.min.js"></script>
 </head>
 <body>
-<header id="topbar">
-  <div class="brand" id="brand">AniStation <span>Desktop</span></div>
-  <div class="search-wrap">
-    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off">
-    <div id="suggestBox" class="suggest hidden"></div>
+<!-- Splash: black screen, white "A" logo while the app boots -->
+<div id="splash"><div class="splash-logo">A</div><div class="splash-name">AniStation</div></div>
+
+<div id="shell" class="hidden">
+  <aside id="sidebar">
+    <div class="side-logo" id="brand"><span class="logo-mark">A</span><span class="logo-word">niStation</span></div>
+    <div class="side-search">
+      <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off">
+      <div id="suggestBox" class="suggest hidden"></div>
+    </div>
+    <nav id="sideNav">
+      <button class="side-nav-btn active" data-nav="home"><span class="nav-ico">⌂</span> Home</button>
+      <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico">▦</span> Schedule</button>
+      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico">♥</span> My List</button>
+      <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico">↓</span> Downloads</button>
+      <button class="side-nav-btn" data-nav="you"><span class="nav-ico">◉</span> You</button>
+    </nav>
+    <div class="side-foot">
+      <div class="side-version">AniStation Desktop v0.2.0</div>
+      <div class="side-mini hidden" id="sideMini"></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="appbar">
+      <button id="refreshBtn" class="icon-btn" title="Refresh">↻</button>
+      <span id="offlineChip" class="offline-chip hidden">Offline — showing saved data</span>
+      <span id="appbarTitle"></span>
+    </header>
+
+    <!-- HOME -->
+    <section id="view-home" class="view">
+      <div id="homeGenres" class="chip-row"></div>
+      <div id="homeLoading" class="loading-mascot hidden"></div>
+      <div id="homeError" class="error hidden"></div>
+      <div id="homeFeed"></div>
+    </section>
+
+    <!-- SEARCH -->
+    <section id="view-search" class="view hidden">
+      <h2 id="searchTitle">Search results</h2>
+      <div id="recentSearches" class="chip-row"></div>
+      <div id="searchFilters" class="filter-bar">
+        <div class="filter-group"><label>Genres</label><div id="fltGenres" class="chip-row wrap"></div></div>
+        <div class="filter-row">
+          <label>Format <select id="fltFormat"><option value="">Any</option><option>TV</option><option>TV_SHORT</option><option>MOVIE</option><option>SPECIAL</option><option>OVA</option><option>ONA</option><option>MUSIC</option></select></label>
+          <label>Status <select id="fltStatus"><option value="">Any</option><option value="RELEASING">Airing</option><option value="FINISHED">Finished</option><option value="NOT_YET_RELEASED">Not yet released</option><option value="CANCELLED">Cancelled</option></select></label>
+          <label>Season <select id="fltSeason"><option value="">Any</option><option>WINTER</option><option>SPRING</option><option>SUMMER</option><option>FALL</option></select></label>
+          <label>Year <input id="fltYear" type="number" min="1960" max="2030" placeholder="2026"></label>
+          <label>Sort <select id="fltSort"><option value="">Relevance</option><option value="POPULARITY_DESC">Most popular</option><option value="SCORE_DESC">Highest rated</option><option value="TRENDING_DESC">Trending</option><option value="START_DATE_DESC">Newest</option><option value="TITLE_ROMAJI">Title A–Z</option></select></label>
+          <button id="fltClear" class="btn small">Clear filters</button>
+        </div>
+      </div>
+      <div id="searchLoading" class="loading-mascot hidden"></div>
+      <div id="searchError" class="error hidden"></div>
+      <div class="cards grid" id="cardsSearch"></div>
+      <div class="pager"><button id="prevPage">← Prev</button><span id="pageInfo"></span><button id="nextPage">Next →</button></div>
+    </section>
+
+    <!-- SCHEDULE -->
+    <section id="view-schedule" class="view hidden">
+      <h2>Schedule</h2>
+      <div id="schedDays" class="chip-row"></div>
+      <div id="schedSource" class="muted small"></div>
+      <div id="schedLoading" class="loading-mascot hidden"></div>
+      <div id="schedError" class="error hidden"></div>
+      <div id="schedList" class="timeline"></div>
+    </section>
+
+    <!-- DETAILS -->
+    <section id="view-details" class="view hidden">
+      <div id="detailsLoading" class="loading-mascot hidden"></div>
+      <div id="detailsError" class="error hidden"></div>
+      <div id="detailsBody" class="hidden">
+        <div id="playerSlot"></div>
+        <div class="details-head">
+          <img id="dCover" alt="">
+          <div class="details-head-info">
+            <h1 id="dTitle"></h1>
+            <div id="dMeta" class="meta"></div>
+            <div id="dSubMeta" class="meta small"></div>
+            <div class="details-actions">
+              <button id="dWatch" class="btn pill white">▶ Watch</button>
+              <button id="dMyList" class="btn pill white">Add to list</button>
+              <button id="dBulkDl" class="btn pill">⬇ Download</button>
+              <button id="dLike" class="btn pill">👍 <span id="dLikeN">0</span></button>
+              <button id="dDislike" class="btn pill">👎 <span id="dDislikeN">0</span></button>
+              <button id="dAudioPill" class="btn pill">Audio</button>
+              <button id="dServerPill" class="btn pill">Server</button>
+            </div>
+            <div id="dNextAiring" class="airing"></div>
+          </div>
+        </div>
+        <div id="dDescWrap"><p id="dDesc"></p><button id="dDescMore" class="link-btn hidden">…more</button></div>
+        <div id="dGenres" class="genres"></div>
+        <div class="details-tabs">
+          <button id="tabEpisodes" class="tab active">Episodes</button>
+          <button id="tabWatchOrder" class="tab">Watch order</button>
+          <button id="tabMoreLike" class="tab">More like this</button>
+        </div>
+        <div id="tabBodyEpisodes" class="tab-body">
+          <div class="ep-head"><span class="ep-toggle"><button id="epSub" class="chip active">Sub</button><button id="epDub" class="chip">Dub</button></span><span id="bulkBox" class="bulk-box hidden"><label>Ep <input id="bulkFrom" type="number" min="1" value="1"></label>–<label>Ep <input id="bulkTo" type="number" min="1" value="1"></label><button id="bulkStart" class="btn small">Download range</button><button id="bulkCancel" class="btn small">✕</button></span></div>
+          <div id="epList" class="ep-list"></div>
+        </div>
+        <div id="tabBodyWatchOrder" class="tab-body hidden"><div class="cards grid" id="cardsWatchOrder"></div><p id="woEmpty" class="muted hidden">No watch order for this anime.</p></div>
+        <div id="tabBodyMoreLike" class="tab-body hidden"><div class="cards grid" id="cardsRecs"></div><p id="recsEmpty" class="muted hidden">No recommendations.</p></div>
+        <div class="details-sections">
+          <div class="sec" id="secRelations"><h3>Relations</h3><div class="cards" id="cardsRelations"></div></div>
+          <div class="sec" id="secChars"><h3>Characters</h3><div class="cards" id="cardsChars"></div></div>
+          <div class="sec"><div id="dLinks" class="links"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MY LIST -->
+    <section id="view-mylist" class="view hidden">
+      <h2>My List</h2>
+      <div id="mylistFilters" class="chip-row"></div>
+      <div class="cards grid" id="cardsMyList"></div>
+      <div id="mylistEmpty" class="empty-state hidden">
+        <div class="empty-title">Time to Start Watching!</div>
+        <p>Your list is a blank canvas. Discover trending shows and save them here for later.</p>
+      </div>
+    </section>
+
+    <!-- WATCH HISTORY -->
+    <section id="view-history" class="view hidden">
+      <h2>Watch History</h2>
+      <div class="history-head"><button id="clearHistoryBtn" class="btn small">Clear history</button></div>
+      <div id="historyList" class="history-list"></div>
+      <p id="historyEmpty" class="muted hidden">Nothing watched yet.</p>
+    </section>
+
+    <!-- DOWNLOADS -->
+    <section id="view-downloads" class="view hidden">
+      <h2>Downloads</h2>
+      <div id="dlDirLine" class="muted small"></div>
+      <div id="dlList" class="dl-list"></div>
+      <div id="dlEmpty" class="empty-state hidden">
+        <div class="empty-title">Downloads</div>
+        <p>Downloaded episodes will appear here.</p>
+      </div>
+    </section>
+
+    <!-- YOU / PROFILE -->
+    <section id="view-you" class="view hidden">
+      <div id="youBody"></div>
+    </section>
+
+    <!-- GENERIC SUB-PAGE (You > …) -->
+    <section id="view-sub" class="view hidden">
+      <div class="sub-head"><button id="subBack" class="btn small">← Back</button><h2 id="subTitle"></h2></div>
+      <div id="subBody"></div>
+    </section>
+  </main>
+</div>
+
+<!-- Mini-player: the live playerWrap is re-parented here while browsing -->
+<div id="miniPlayer" class="hidden">
+  <div class="mini-bar"><span id="miniTitle"></span><button id="miniClose" class="icon-btn">✕</button></div>
+  <div id="miniSlot"></div>
+</div>
+
+<!-- Update sheet -->
+<div id="updateSheet" class="sheet-backdrop hidden">
+  <div class="sheet">
+    <div class="sheet-logo"><span class="logo-mark">A</span></div>
+    <h3>Update Available</h3>
+    <p>A newer version of AniStation is available. Update now for the best experience.</p>
+    <div class="sheet-notes"><div class="sheet-notes-head">What's new? <span id="updVersion"></span></div><ul id="updNotes"></ul><div id="updMore" class="muted small hidden"></div></div>
+    <button id="updNow" class="btn pill white block">Update Now</button>
+    <button id="updSkip" class="btn pill block">Skip Version</button>
   </div>
-  <nav>
-    <button id="navHome" class="nav-btn active">Home</button>
-    <button id="navMyList" class="nav-btn">My List</button>
-  </nav>
-</header>
+</div>
 
-<main id="app">
-  <!-- HOME -->
-  <section id="view-home" class="view">
-    <div id="continueRow" class="row hidden"><h2>Continue Watching</h2><div class="cards" id="continueCards"></div></div>
-    <div id="homeLoading" class="loading">Loading…</div>
-    <div id="homeError" class="error hidden"></div>
-    <div class="row hidden" id="rowRecent"><h2>Recent Episodes</h2><div class="cards" id="cardsRecent"></div></div>
-    <div class="row hidden" id="rowTrending"><h2>Trending</h2><div class="cards" id="cardsTrending"></div></div>
-    <div class="row hidden" id="rowPopular"><h2>Popular</h2><div class="cards" id="cardsPopular"></div></div>
-    <div class="row hidden" id="rowTop10"><h2>Top 10</h2><div class="cards" id="cardsTop10"></div></div>
-  </section>
+<!-- Confirm dialog -->
+<div id="confirmDialog" class="sheet-backdrop hidden">
+  <div class="sheet small-sheet">
+    <h3 id="confirmTitle">Are you sure?</h3>
+    <p id="confirmText"></p>
+    <button id="confirmYes" class="btn pill danger block">Delete</button>
+    <button id="confirmNo" class="btn pill block">Cancel</button>
+  </div>
+</div>
 
-  <!-- SEARCH -->
-  <section id="view-search" class="view hidden">
-    <h2 id="searchTitle">Search results</h2>
-    <div id="searchLoading" class="loading hidden">Searching…</div>
-    <div id="searchError" class="error hidden"></div>
-    <div class="cards grid" id="cardsSearch"></div>
-    <div class="pager"><button id="prevPage">← Prev</button><span id="pageInfo"></span><button id="nextPage">Next →</button></div>
-  </section>
+<!-- Kebab menu (episode rows) -->
+<div id="kebabMenu" class="menu-pop hidden"></div>
 
-  <!-- DETAILS -->
-  <section id="view-details" class="view hidden">
-    <div id="detailsLoading" class="loading">Loading…</div>
-    <div id="detailsError" class="error hidden"></div>
-    <div id="detailsBody" class="hidden">
-      <div id="bannerWrap"><img id="dBanner" alt=""><div class="banner-fade"></div></div>
-      <div class="details-main">
-        <img id="dCover" alt="">
-        <div class="details-info">
-          <h1 id="dTitle"></h1>
-          <div id="dMeta" class="meta"></div>
-          <div id="dGenres" class="genres"></div>
-          <p id="dDesc"></p>
-          <div class="details-actions">
-            <button id="dWatch" class="btn primary">▶ Watch</button>
-            <button id="dMyList" class="btn">+ My List</button>
-            <span id="dNextAiring" class="airing"></span>
-          </div>
-          <div id="dLinks" class="links"></div>
-        </div>
-      </div>
-      <div class="details-sections">
-        <div class="sec" id="secWatchOrder"><h3>Watch Order</h3><div class="cards" id="cardsWatchOrder"></div></div>
-        <div class="sec" id="secEpisodes"><h3>Episodes <span class="ep-toggle"><button id="epSub" class="chip active">Sub</button><button id="epDub" class="chip">Dub</button></span></h3><div id="epGrid" class="ep-grid"></div></div>
-        <div class="sec" id="secRelations"><h3>Relations</h3><div class="cards" id="cardsRelations"></div></div>
-        <div class="sec" id="secRecs"><h3>Recommendations</h3><div class="cards" id="cardsRecs"></div></div>
-        <div class="sec" id="secChars"><h3>Characters</h3><div class="cards" id="cardsChars"></div></div>
-      </div>
+<!-- Auth screen (Route$Auth): shown on first launch and from You > Sign in -->
+<div id="authScreen" class="hidden">
+  <div class="auth-card">
+    <div class="sheet-logo"><span class="logo-mark">A</span></div>
+    <div class="auth-name">AniStation</div>
+    <p class="auth-tag">Your anime, your list, your nights.</p>
+    <div id="authMain">
+      <button id="authGoogle" class="btn pill white block auth-btn"><span class="g-mark">G</span> Sign in with Google</button>
+      <button id="authCreate" class="btn pill block auth-btn">Create account</button>
+      <button id="authGuest" class="link-btn auth-guest">Continue as guest</button>
+      <p class="muted small auth-note">Accounts are stored on this device. Google sign-in opens your browser; the desktop app cannot finish the server part of Google sign-in on its own — if it can't complete, your local account is ready instead.</p>
     </div>
-  </section>
-
-  <!-- PLAYER -->
-  <section id="view-player" class="view hidden">
-    <div class="player-layout">
-      <div class="player-col">
-        <div class="player-top"><button id="backBtn" class="btn">← Back</button><span id="pTitle"></span></div>
-        <div id="playerWrap">
-          <video id="video" playsinline></video>
-          <div id="playerLoading" class="player-overlay hidden">Loading stream…</div>
-          <div id="playerError" class="player-overlay error hidden"></div>
-          <div id="skipBox" class="hidden"><button id="skipBtn">Skip Intro</button></div>
-          <div id="controls">
-            <button id="btnPlay" class="ctl">⏸</button>
-            <button id="btnPrevEp" class="ctl" title="Previous episode">⏮</button>
-            <button id="btnNextEp" class="ctl" title="Next episode">⏭</button>
-            <span id="timeLabel" class="time">0:00 / 0:00</span>
-            <input id="seekBar" type="range" min="0" max="1000" value="0">
-            <button id="btnMute" class="ctl">🔊</button>
-            <input id="volBar" type="range" min="0" max="100" value="100">
-            <button id="btnFull" class="ctl" title="Fullscreen">⛶</button>
-          </div>
-        </div>
-        <div class="player-under">
-          <div class="picker-group"><label>Server</label><div id="serverList" class="chips"></div></div>
-          <div class="picker-group"><label>Quality</label><div id="qualityList" class="chips"></div></div>
-          <div class="picker-group"><label>Audio</label><div id="audioList" class="chips"></div></div>
-          <div class="picker-group"><label>Subtitles</label><div id="subList" class="chips"></div></div>
-        </div>
-      </div>
-      <aside class="ep-side">
-        <h3 id="sideTitle">Episodes</h3>
-        <div class="ep-toggle side"><button id="sideSub" class="chip active">Sub</button><button id="sideDub" class="chip">Dub</button></div>
-        <div id="sideEpGrid" class="ep-grid side"></div>
-      </aside>
+    <div id="authCreateForm" class="hidden">
+      <label class="field"><span>Display name</span><input id="acName" placeholder="e.g. Shihab"></label>
+      <label class="field"><span>Username / handle</span><input id="acHandle" placeholder="e.g. @VertexShihab"></label>
+      <label class="field"><span>Bio</span><textarea id="acBio" rows="3" placeholder="A line about you…"></textarea></label>
+      <div class="you-head"><img class="you-avatar" id="acAvatar" src="assets/profile.jpg" alt="">
+      <button class="btn small" id="acAvatarBtn">Choose photo</button></div>
+      <button class="btn pill white block" id="acSave">Create my account</button>
+      <button class="link-btn auth-guest" id="acBack">← Back</button>
+      <p id="acMsg" class="muted small"></p>
     </div>
-  </section>
-
-  <!-- MY LIST -->
-  <section id="view-mylist" class="view hidden">
-    <h2>My List</h2>
-    <div class="cards grid" id="cardsMyList"></div>
-    <p id="mylistEmpty" class="muted hidden">Nothing saved yet — open an anime and press “+ My List”.</p>
-  </section>
-</main>
+    <div id="authGoogleWait" class="hidden">
+      <div class="spinner" style="margin: 10px auto;"></div>
+      <p>Waiting for Google sign-in in your browser…</p>
+      <p id="authGoogleMsg" class="muted small"></p>
+      <button class="btn pill block" id="authGoogleCancel">Cancel</button>
+    </div>
+    <div id="authGoogleFail" class="hidden">
+      <p id="authGoogleFailText"></p>
+      <button class="btn pill white block" id="authFailCreate">Create a local account instead</button>
+      <button class="btn pill block" id="authFailGuest">Continue as guest</button>
+    </div>
+    <button id="authClose" class="link-btn auth-guest hidden">✕ Close</button>
+  </div>
+</div>
 
 <div id="toast" class="hidden"></div>
+<input type="file" id="fileInput" class="hidden" accept=".json,.anistationbackup,application/json">
+<input type="file" id="avatarInput" class="hidden" accept="image/*">
+
+<style id="cueStyle"></style>
+<script src="subtitles.js"></script>
 <script src="app.js"></script>
+<script src="player.js"></script>
+<script src="details.js"></script>
+<script src="library.js"></script>
+<script src="settings.js"></script>
+<script src="auth.js"></script>
 </body>
 </html>

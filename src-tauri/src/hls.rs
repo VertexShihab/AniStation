@@ -71,6 +71,9 @@ pub struct ProxyState {
     pub ctx: Mutex<Option<PlaybackCtx>>,
     pub client: reqwest::Client,
     pub port: Mutex<Option<u16>>,
+    /// Download dir for offline serving (`GET /dl/<id>/<file>`). Set at
+    /// startup in `main.rs` and updated by `set_download_dir`.
+    pub download_dir: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl ProxyState {
@@ -82,6 +85,7 @@ impl ProxyState {
                 .build()
                 .expect("reqwest client builds"),
             port: Mutex::new(None),
+            download_dir: Mutex::new(None),
         }
     }
 }
@@ -329,6 +333,13 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
     if method != "GET" {
         return respond(&mut stream, 404, "text/plain", b"not found").await;
     }
+    // Offline downloads: `GET /dl/<id>/<file...>` serves files from the
+    // download dir so downloaded episodes play without network. Path
+    // traversal is rejected by `resolve_dl_file` (only files inside
+    // `<downloadDir>/<id>/` are reachable).
+    if target.starts_with("/dl/") {
+        return serve_download(&mut stream, &state, target).await;
+    }
     // Image proxy: `GET /img?url=…` fetches a cover/banner/character
     // image with reqwest and serves the bytes. The webview's direct
     // fetches can be blocked (e.g. s4.anilist.co 403s some datacenter /
@@ -496,6 +507,83 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
         "video/mp2t"
     };
     respond(&mut stream, 200, ctype, &body).await
+}
+
+/// Content-Type for an offline-download file, by extension.
+pub fn dl_content_type(file_name: &str) -> &'static str {
+    if file_name.ends_with(".m3u8") {
+        "application/vnd.apple.mpegurl"
+    } else if file_name.ends_with(".ts")
+        || file_name.ends_with(".png")
+        || file_name.ends_with(".webp")
+    {
+        "video/mp2t"
+    } else if file_name.ends_with(".bin") {
+        "application/octet-stream"
+    } else if file_name.ends_with(".vtt") {
+        "text/vtt"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// Resolve a `/dl/<id>/<file...>` request to a file inside the download
+/// dir. Returns `None` for any traversal attempt (`..`, `.`, empty or
+/// absolute segments) — the caller then 404s.
+pub fn resolve_dl_file(
+    download_dir: &std::path::Path,
+    segments: &[String],
+) -> Option<std::path::PathBuf> {
+    if segments.len() < 2 {
+        return None;
+    }
+    let mut path = download_dir.to_path_buf();
+    for seg in segments {
+        if seg.is_empty() || seg == "." || seg == ".." || seg.contains('/') || seg.contains('\\') {
+            return None;
+        }
+        path.push(seg);
+    }
+    Some(path)
+}
+
+async fn serve_download(
+    stream: &mut TcpStream,
+    state: &Arc<ProxyState>,
+    target: &str,
+) -> Result<(), String> {
+    let path_part = target.split('?').next().unwrap_or(target);
+    // Parse as a URL so percent-encoded segments are decoded for us.
+    let url = match url::Url::parse(&format!("http://127.0.0.1{path_part}")) {
+        Ok(u) => u,
+        Err(_) => return respond(stream, 400, "text/plain", b"bad path").await,
+    };
+    let segments: Vec<String> = url
+        .path_segments()
+        .map(|s| s.map(|seg| seg.to_string()).collect())
+        .unwrap_or_default();
+    // Drop the leading "dl" segment.
+    let segments = segments
+        .strip_prefix(&["dl".to_string()])
+        .map(|s| s.to_vec())
+        .unwrap_or_default();
+    let download_dir = state.download_dir.lock().await.clone();
+    let Some(base) = download_dir else {
+        return respond(stream, 404, "text/plain", b"downloads not configured").await;
+    };
+    let Some(file) = resolve_dl_file(&base, &segments) else {
+        return respond(stream, 404, "text/plain", b"not found").await;
+    };
+    let bytes = match tokio::fs::read(&file).await {
+        Ok(b) => b,
+        Err(_) => return respond(stream, 404, "text/plain", b"not found").await,
+    };
+    let name = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    respond(stream, 200, dl_content_type(&name), &bytes).await
 }
 
 async fn respond(
