@@ -436,3 +436,11 @@ input[type="range"].slider { width: 180px; accent-color: #fff; }
 .sheet-notes { background: #1e1e20; border-radius: 12px; padding: 12px 14px; margin: 14px 0; text-align: left; }
 .sheet-notes-head { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
 .sheet-notes ul { margin: 0; padding-left: 18px; color: #c9c9ce; font-size: 13px; line-height: 1.6; }
+
+/* SVG icons (no emoji in the UI) */
+.sec-head svg { width: 20px; height: 20px; flex: none; }
+.nav-ico svg { width: 18px; height: 18px; vertical-align: -3px; }
+.you-row .ico svg { width: 19px; height: 19px; vertical-align: -3px; }
+.info-card .ic svg { width: 20px; height: 20px; vertical-align: -3px; }
+.btn.pill svg { width: 16px; height: 16px; vertical-align: -2px; }
+.p-btn svg { width: 20px; height: 20px; }

@@ -10,7 +10,7 @@ screen recording of the real app (`../anistation/VIDEO_ANALYSIS.md`).
 9:25/24:37, and the downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 — see `screenshots/` and `BUILD.md`.
 
-## Features (v0.2.0)
+## Features (v0.2.1)
 
 - **Dedicated app shell, not a web page:** left sidebar (Home / Schedule /
   My List / Downloads / You), search at the top, AniStation logo, black
@@ -57,7 +57,7 @@ screen recording of the real app (`../anistation/VIDEO_ANALYSIS.md`).
   Backup & Restore (real `.anistationbackup` files, auto-backup settings,
   restore from local file; cloud restore honestly disabled),
   Connected apps (AniList/MAL — Connect opens the username-import flow,
-  sync is local-only, nothing faked as connected), About (version 0.2.0,
+  sync is local-only, nothing faked as connected), About (version 0.2.1,
   privacy/terms, Support → Donate page, Bug report page), Experimental
   settings, Appearance (System / Dark / Light — real light theme),
   Check for Updates (update sheet), Player settings, Notification
@@ -67,7 +67,7 @@ screen recording of the real app (`../anistation/VIDEO_ANALYSIS.md`).
   settings (real location + real disk numbers), Content settings
   (Adult/Ecchi toggle), Haptics toggle (phone-only), Clear data.
 
-## Auth (v0.2.0)
+## Auth (v0.2.1)
 
 - **Auth screen** on first launch: Sign in with Google (system browser +
   PKCE, web client ID from the APK), Create account (real local account:

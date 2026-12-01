@@ -356,3 +356,18 @@ likely a slow first contact with mimi's new CDN host
 it did not reproduce. If it recurs on the PC, the player shows the error
 overlay after one refresh retry — report the server + time.
 | Proxy chain (fresh sources, curl/openssl) | master → variant → key.bin → segment AES-128 decrypt = valid TS (0x47 sync, 7022 packets) |
+
+### v0.2.1 — no-emoji fix (2026-12-02, user request)
+User: app e abar emoji use korcho — all colour emoji removed from the UI.
+Shared inline SVG icon set in `src/icons.js` (ICO: flame, heart, volume, mute,
+link, flask, bell, shield, activity, adult 18+, trash, globe, chat, lock, file,
+flag, save); `app.js`/`player.js`/`settings.js` use it, like/dislike are inline
+SVG thumbs in `index.html`. Plain monochrome text symbols (★ ✓ ⚙ ⬇ ✕ ⛶ ⬆)
+kept — they render as text, not emoji. Verified on VM (Xvfb): cargo check /
+clippy 0 warnings / fmt clean; Home (red flame SVG, pink heart SVG), You page
+(all rows clean line icons), About cards, player (outline thumbs 0/0, speaker
+icon on load) — zero emoji, zero broken icons. Screenshots v2-10/11/11b/12.
+Note: a solid black box sometimes appears under a hovered player button on
+the VM only — the WebKitGTK native `title` tooltip rendering black-on-black
+under themeless Xvfb; on Windows WebView2 tooltips render normally. If the
+user sees it on his PC, it is real.

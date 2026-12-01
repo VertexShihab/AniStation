@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.0 — Auth screen (Route$Auth).
+/* AniStation Desktop v0.2.1 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — system browser + PKCE via the web client ID
  *      found in the APK. The code exchange needs the client secret, which

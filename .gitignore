@@ -2,3 +2,5 @@
 src-tauri/target/
 
 .tmp-bundle/
+
+artifacts/

@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.0 — details page.
+/* AniStation Desktop v0.2.1 — details page.
  * Player sits at the TOP of this page (inline, YouTube-style) — the
  * episode plays above the tabs, not on a separate screen. Tabs:
  * Episodes / Watch order / More like this. Characters + Relations rows

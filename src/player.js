@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.0 — player.
+/* AniStation Desktop v0.2.1 — player.
  * AniFam's layout (top bar, centre controls, red seek bar, settings
  * bottom sheet, idle auto-hide, keyboard + hold fast-forward) restyled
  * to AniStation (black, white pills, red seek fill). The player lives
@@ -44,7 +44,7 @@
       </div>
       <div class="p-controls">
         <button id="btnPlay2" class="p-btn" title="Play / Pause">▶</button>
-        <button id="btnMute" class="p-btn" title="Mute">🔊</button>
+        <button id="btnMute" class="p-btn" title="Mute"></button>
         <input id="volBar" class="p-vol" type="range" min="0" max="100" value="100">
         <span class="spacer"></span>
         <button id="btnDl" class="p-btn" title="Download episode">⬇</button>
@@ -441,7 +441,7 @@
     q("#btnPlay2").textContent = paused ? "▶" : "⏸";
   }
   function paintMute() {
-    q("#btnMute").textContent = video.muted || video.volume === 0 ? "🔇" : "🔊";
+    q("#btnMute").innerHTML = video.muted || video.volume === 0 ? ICO.mute : ICO.volume;
   }
   function nudge(delta) {
     video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta));

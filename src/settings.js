@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.0 — You (Profile) page + all sub-pages.
+/* AniStation Desktop v0.2.1 — You (Profile) page + all sub-pages.
  * Local profile only: no sign-in, no cloud sync, no fake connected
  * state. AniList/MAL "Connect" opens the username-import flow and says
  * sync is local-only. Backup/Export write real files via Rust
@@ -92,10 +92,10 @@
     body.appendChild(section("App"));
     const appCard = card();
     appCard.appendChild(row("⇅", "Import / Export list", "", () => openImportExport()));
-    appCard.appendChild(row("⛁", "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
-    appCard.appendChild(row("🔗", "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row("ℹ", "About", "v0.2.0", () => openAbout()));
-    appCard.appendChild(row("🧪", "Experimental settings", "", () => openExperimental()));
+    appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
+    appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
+    appCard.appendChild(row("ℹ", "About", "v0.2.1", () => openAbout()));
+    appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
     appRow.className = "you-row";
@@ -118,13 +118,13 @@
     body.appendChild(section("Preferences"));
     const prefCard = card();
     prefCard.appendChild(row("▶", "Player settings", "", () => openPlayerSettings()));
-    prefCard.appendChild(row("🔔", "Notification settings", "", () => openNotificationSettings()));
+    prefCard.appendChild(row(ICO.bell, "Notification settings", "", () => openNotificationSettings()));
     prefCard.appendChild(row("CC", "Subtitle settings", "", () => openSubtitleSettings()));
     prefCard.appendChild(row("⬇", "Download settings", "", () => openDownloadSettings()));
-    prefCard.appendChild(row("🛡", "Content settings", settings.adult ? "Adult allowed" : "Family safe", () => openContentSettings()));
-    prefCard.appendChild(toggleRow("✋", "Haptics", "Phone-only — no effect on desktop", () => settings.haptics, (v) => { settings.haptics = v; }));
-    prefCard.appendChild(toggleRow("🔞", "Adult (Ecchi)", "Include ecchi-genre results in search and browse", () => settings.adult, (v) => { settings.adult = v; }));
-    prefCard.appendChild(row("🗑", "Clear data", "", async () => {
+    prefCard.appendChild(row(ICO.shield, "Content settings", settings.adult ? "Adult allowed" : "Family safe", () => openContentSettings()));
+    prefCard.appendChild(toggleRow(ICO.activity, "Haptics", "Phone-only — no effect on desktop", () => settings.haptics, (v) => { settings.haptics = v; }));
+    prefCard.appendChild(toggleRow(ICO.adult, "Adult (Ecchi)", "Include ecchi-genre results in search and browse", () => settings.adult, (v) => { settings.adult = v; }));
+    prefCard.appendChild(row(ICO.trash, "Clear data", "", async () => {
       if (await confirmDialog("Clear all data?", "This wipes My List, watch history, resume progress, cached data and settings. Downloads stay on disk. The app itself is kept.", "Clear data")) {
         Object.keys(localStorage).filter((k) => k.startsWith("as_")).forEach((k) => store.del(k));
         try { await invoke("clear_cache"); } catch { /* ignore */ }
@@ -244,7 +244,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.2.0", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation Desktop", version: "0.2.1", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -319,7 +319,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.2.0", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation Desktop", version: "0.2.1", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -399,22 +399,22 @@
           <div class="about-logo"><span class="logo-mark">A</span><span class="name">AniStation</span></div>
           <p>Built to feel like home with a YouTube-like player, familiar UI, smooth watching, and clean local and optional cloud tracking.</p>
           <p class="muted small">Developer: Couldn't load dev profile.</p>
-          <div class="info-card" id="aboutSite"><div class="ic">🌐</div><div><div class="t">anistation.top</div><div class="s">The only official website to download AniStation.</div></div></div>
-          <div class="info-card" id="aboutDiscord"><div class="ic">💬</div><div><div class="t">AniStation Discord</div><div class="s">Join our Discord server for app updates.</div></div></div>
+          <div class="info-card" id="aboutSite"><div class="ic">${ICO.globe}</div><div><div class="t">anistation.top</div><div class="s">The only official website to download AniStation.</div></div></div>
+          <div class="info-card" id="aboutDiscord"><div class="ic">${ICO.chat}</div><div><div class="t">AniStation Discord</div><div class="s">Join our Discord server for app updates.</div></div></div>
         </div>
         <div class="sub-card"><h3>Made for anime nights</h3>
           <div class="info-card" style="cursor:default"><div class="ic">▶</div><div><div class="t">Familiar anime player</div><div class="s">YouTube-like controls with smooth gestures, mini-player and more.</div></div></div>
           <div class="info-card" style="cursor:default"><div class="ic">✓</div><div><div class="t">Watch tracking</div><div class="s">Continue watching, lists, and progress stay on your device, and can sync if you sign in.</div></div></div>
-          <div class="info-card" style="cursor:default"><div class="ic">🔗</div><div><div class="t">Connected apps</div><div class="s">Connect AniList or MyAnimeList for automatic sync, or import and export lists locally.</div></div></div>
+          <div class="info-card" style="cursor:default"><div class="ic">${ICO.link}</div><div><div class="t">Connected apps</div><div class="s">Connect AniList or MyAnimeList for automatic sync, or import and export lists locally.</div></div></div>
         </div>
         <div class="sub-card"><h3>App info</h3>
-          <p>App version 0.2.0</p>
-          <div class="info-card" id="aboutPrivacy"><div class="ic">🔒</div><div><div class="t">Privacy policy</div><div class="s">See how app data is handled.</div></div></div>
-          <div class="info-card" id="aboutTerms"><div class="ic">📄</div><div><div class="t">Terms of use</div><div class="s">Read the terms for using AniStation.</div></div></div>
+          <p>App version 0.2.1</p>
+          <div class="info-card" id="aboutPrivacy"><div class="ic">${ICO.lock}</div><div><div class="t">Privacy policy</div><div class="s">See how app data is handled.</div></div></div>
+          <div class="info-card" id="aboutTerms"><div class="ic">${ICO.file}</div><div><div class="t">Terms of use</div><div class="s">Read the terms for using AniStation.</div></div></div>
         </div>
         <div class="sub-card"><h3>Support</h3>
-          <div class="info-card" id="aboutSupport"><div class="ic">♥</div><div><div class="t">Support AniStation</div><div class="s">Help keep the app going.</div></div></div>
-          <div class="info-card" id="aboutBug"><div class="ic">🐞</div><div><div class="t">Report a bug</div><div class="s">Tell us what went wrong.</div></div></div>
+          <div class="info-card" id="aboutSupport"><div class="ic">${ICO.heart}</div><div><div class="t">Support AniStation</div><div class="s">Help keep the app going.</div></div></div>
+          <div class="info-card" id="aboutBug"><div class="ic">${ICO.flag}</div><div><div class="t">Report a bug</div><div class="s">Tell us what went wrong.</div></div></div>
         </div>`;
       body.appendChild(wrap);
       wrap.querySelector("#aboutSite").onclick = () => invoke("open_url", { url: "https://anistation.top" });
@@ -467,7 +467,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation Desktop v0.2.0 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.2.0 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation Desktop v0.2.1 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.2.1 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugCopy").onclick = () => {
         const text = compose();
@@ -599,7 +599,7 @@
       const testBtn = document.createElement("button");
       testBtn.className = "btn pill white";
       testBtn.textContent = "Send test notification";
-      testBtn.onclick = () => toast("🔔 Test notification — this is what an AniStation alert looks like.");
+      testBtn.onclick = () => toast("Test notification — this is what an AniStation alert looks like.");
       wrap.appendChild(testBtn);
       body.appendChild(wrap);
     });

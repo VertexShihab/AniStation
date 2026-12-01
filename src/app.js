@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.2.0 — core: shell, settings, home, search, schedule.
+/* AniStation Desktop v0.2.1 — core: shell, settings, home, search, schedule.
  * All API traffic goes through Rust commands (api_*) so the AniStation
  * headers are attached there. Playback goes through the Rust loopback
  * HLS proxy (see player.js). MyList / history / progress / settings live
@@ -343,7 +343,7 @@ async function renderHomeFeed() {
   }
   // Genre filter: only the grids filter (heroes stay put)
   if (homeGenreFilter !== "All") {
-    feed.appendChild(sectionHead("🔥", "flame", homeGenreFilter));
+    feed.appendChild(sectionHead(ICO.flame, "flame", homeGenreFilter));
     const row = document.createElement("div");
     row.className = "cards";
     row.innerHTML = `<div class="loading">Filtering…</div>`;
@@ -361,7 +361,7 @@ async function renderHomeFeed() {
   }
   // 3. Trending
   if (trending.length) {
-    feed.appendChild(sectionHead("🔥", "flame", "Trending"));
+    feed.appendChild(sectionHead(ICO.flame, "flame", "Trending"));
     const row = document.createElement("div");
     row.className = "cards";
     trending.forEach((it) => row.appendChild(cardEl(it)));
@@ -371,7 +371,7 @@ async function renderHomeFeed() {
   if (recent[1]) feed.appendChild(heroEl(recent[1]));
   // 5. Popular
   if (popular.length) {
-    feed.appendChild(sectionHead("♥", "heart", "Popular"));
+    feed.appendChild(sectionHead(ICO.heart, "heart", "Popular"));
     const row = document.createElement("div");
     row.className = "cards";
     popular.forEach((it) => row.appendChild(cardEl(it)));

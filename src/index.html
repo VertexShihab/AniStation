@@ -21,12 +21,12 @@
     <nav id="sideNav">
       <button class="side-nav-btn active" data-nav="home"><span class="nav-ico">⌂</span> Home</button>
       <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico">▦</span> Schedule</button>
-      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico">♥</span> My List</button>
+      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span> My List</button>
       <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico">↓</span> Downloads</button>
       <button class="side-nav-btn" data-nav="you"><span class="nav-ico">◉</span> You</button>
     </nav>
     <div class="side-foot">
-      <div class="side-version">AniStation Desktop v0.2.0</div>
+      <div class="side-version">AniStation Desktop v0.2.1</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -93,8 +93,8 @@
               <button id="dWatch" class="btn pill white">▶ Watch</button>
               <button id="dMyList" class="btn pill white">Add to list</button>
               <button id="dBulkDl" class="btn pill">⬇ Download</button>
-              <button id="dLike" class="btn pill">👍 <span id="dLikeN">0</span></button>
-              <button id="dDislike" class="btn pill">👎 <span id="dDislikeN">0</span></button>
+              <button id="dLike" class="btn pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg> <span id="dLikeN">0</span></button>
+              <button id="dDislike" class="btn pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg> <span id="dDislikeN">0</span></button>
               <button id="dAudioPill" class="btn pill">Audio</button>
               <button id="dServerPill" class="btn pill">Server</button>
             </div>
@@ -238,6 +238,7 @@
 <input type="file" id="avatarInput" class="hidden" accept="image/*">
 
 <style id="cueStyle"></style>
+<script src="icons.js"></script>
 <script src="subtitles.js"></script>
 <script src="app.js"></script>
 <script src="player.js"></script>
