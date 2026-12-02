@@ -231,7 +231,12 @@
   elsD.tabWatchOrder.onclick = () => { activeTab = "watchorder"; renderTabs(); };
   elsD.tabMoreLike.onclick = () => { activeTab = "morelike"; renderTabs(); };
 
-  /* episode list */
+  /* episode grid (v0.4.8, workstream A): the vertical list of rows
+   * is now a responsive grid of cards — same data, same actions.
+   * Thumb (16:9) carries EP badge + duration chip + progress
+   * hairline; title + "Watched" meta below; kebab top-right on the
+   * thumb; whole card clicks to play; Enter/Space plays from the
+   * keyboard (role=button + tabindex). */
   function renderEpisodeList() {
     const counts = epCounts();
     const n = counts[currentType];
@@ -245,20 +250,29 @@
       return;
     }
     const watched = store.get(`as_watched_${currentDetails.anilistId}`, []);
+    const cover = coverOf(currentDetails);
+    const durMin = currentDetails.duration || 0;
     for (let ep = 1; ep <= n; ep++) {
-      const row = document.createElement("div");
-      row.className = "ep-row" + (watched.includes(ep) ? " watched" : "");
+      const isWatched = watched.includes(ep);
       const prog = getProgress(currentDetails.anilistId, ep);
-      const dur = (currentDetails.duration || 0) * 60;
+      const dur = durMin * 60;
       const pct = dur > 0 && prog > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
-      row.innerHTML = `<div class="ep-thumb"><img src="${esc(imgUrl(coverOf(currentDetails)))}" data-raw="${esc(coverOf(currentDetails))}" alt="" loading="lazy"><span class="ep-badge">EP ${ep}</span></div>
-        <div class="ep-info"><div class="ep-title">Episode ${ep}</div>
-        <div class="ep-sub">${currentDetails.duration ? currentDetails.duration + " min" : ""}${watched.includes(ep) ? " · Watched" : ""}</div>
-        ${pct > 0 ? `<div class="ep-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
-        <button class="kebab" aria-label="More options">${ICO.more}</button>`;
-      row.onclick = () => playEpisode(ep);
-      row.querySelector(".kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
-      elsD.epList.appendChild(row);
+      const barPct = isWatched ? 100 : pct;
+      const card = document.createElement("div");
+      card.className = "ep-card" + (isWatched ? " watched" : "");
+      card.setAttribute("role", "button");
+      card.setAttribute("tabindex", "0");
+      card.setAttribute("aria-label", `Play episode ${ep}${isWatched ? " (watched)" : ""}`);
+      card.innerHTML = `<div class="ep-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy"><span class="ep-badge">EP ${ep}</span>${durMin ? `<span class="ep-dur">${durMin} min</span>` : ""}<div class="ep-play"><span>${ICO.play}</span></div><button class="kebab" aria-label="More options">${ICO.more}</button>${barPct > 0 ? `<div class="ep-prog"><i style="width:${barPct}%"></i></div>` : ""}</div>
+        <div class="ep-card-title">Episode ${ep}</div>
+        ${isWatched ? `<div class="ep-card-meta">Watched</div>` : ""}`;
+      card.onclick = () => playEpisode(ep);
+      card.onkeydown = (e) => {
+        if (e.target.closest(".kebab")) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playEpisode(ep); }
+      };
+      card.querySelector(".kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
+      elsD.epList.appendChild(card);
     }
   }
   elsD.epSub.onclick = () => { currentType = "sub"; renderEpisodeList(); };

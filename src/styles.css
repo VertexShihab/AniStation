@@ -336,21 +336,55 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
   display: inline-flex; align-items: center; gap: 3px; }
 .links a:hover { color: var(--text); }
 
-/* episode rows */
-.ep-list { display: flex; flex-direction: column; gap: 8px; }
-.ep-row { display: flex; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line);
-  border-radius: 12px; padding: 8px 10px; cursor: pointer; box-shadow: var(--card-shadow); }
-.ep-row:hover { background: var(--card2); }
-.ep-row.watched { opacity: .75; }
-.ep-thumb { position: relative; width: 96px; height: 54px; flex: 0 0 96px; border-radius: 8px; overflow: hidden; background: var(--card2); }
-.ep-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.ep-thumb .ep-badge { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.8); color: #fff;
-  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 8px; }
-.ep-row .ep-info { flex: 1; min-width: 0; }
-.ep-row .ep-title { font-size: 14px; font-weight: 700; }
-.ep-row .ep-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.ep-row .ep-prog { height: 3px; background: var(--card2); border-radius: 2px; margin-top: 6px; overflow: hidden; }
-.ep-row .ep-prog i { display: block; height: 100%; background: var(--red); }
+/* ---------- episode grid (v0.4.8, workstream A) ----------
+ * The details page used to list episodes as full-width rows; it is
+ * now a responsive grid of cards, in the app's own YouTube-style
+ * card language (yt-grid / yt-thumb / yt-dur / yt-prog) so the
+ * details page and home share one system.
+ * Apple HIG collections.md: "Use the standard row or grid layout
+ * whenever possible" + "Make it easy to choose an item" — the grid
+ * is the standard layout for image-based content, with padding
+ * around the thumbs so hover/focus stay easy to see.
+ * Unslop direction: quiet chrome, one neutral ramp, one red accent
+ * (the progress hairline only). Richness lives in the episode
+ * thumbnails, not the chrome. No gradients, glows or neon on
+ * surfaces; 4px spacing scale; nested radii (thumb 12, chips 6);
+ * sentence case; one SVG icon set (icons.js).
+ * Everything the rows had is kept: EP badge, duration, watched
+ * state, resume progress, kebab menu (Download / Mark watched),
+ * click to play. Sub/Dub toggle + tabs are untouched (index.html). */
+.ep-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 16px; }
+.ep-card { cursor: pointer; }
+.ep-thumb { position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: var(--card); }
+.ep-thumb img { width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: transform .25s ease, opacity .2s ease; }
+.ep-card:hover .ep-thumb img, .ep-card:focus-visible .ep-thumb img { transform: scale(1.04); }
+.ep-card.watched .ep-thumb img { opacity: .72; }
+.ep-thumb .ep-badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.82); color: #fff;
+  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+.ep-thumb .ep-dur { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.82); color: #fff;
+  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+.ep-thumb .ep-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.35); }
+.ep-thumb .ep-prog i { display: block; height: 100%; background: var(--red); }
+/* Hover play affordance: one white circle, black play glyph, fades
+ * in only. No card lift, no scale on the card (unslop motion). */
+.ep-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .18s ease; pointer-events: none; }
+.ep-play span { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.94);
+  color: #000; display: inline-flex; align-items: center; justify-content: center; }
+.ep-play svg { width: 20px; height: 20px; margin-left: 2px; }
+.ep-card:hover .ep-play, .ep-card:focus-within .ep-play { opacity: 1; }
+/* Kebab: 28px circle on the thumb, top-right, dark fill + white
+ * dots so it reads on any still. Hidden until hover/focus so the
+ * thumb stays clean; keyboard users reach it via Tab (focus-within). */
+.ep-card .kebab { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
+  border-radius: 50%; background: rgba(0,0,0,.62); color: #fff;
+  opacity: 0; transition: opacity .18s ease; }
+.ep-card .kebab svg { width: 16px; height: 16px; }
+.ep-card:hover .kebab, .ep-card:focus-within .kebab { opacity: 1; }
+.ep-card .kebab:hover { background: rgba(0,0,0,.82); }
+.ep-card-title { font-size: 14px; font-weight: 600; line-height: 1.35; margin-top: 8px; }
+.ep-card-meta { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
 .kebab { background: none; border: none; color: var(--muted); padding: 6px 10px;
   display: inline-flex; align-items: center; justify-content: center; }
 .menu-pop { position: fixed; z-index: 250; background: var(--glass-fill-strong);
@@ -729,18 +763,28 @@ html[data-theme="light"] .tb-btn:hover { background: rgba(0,0,0,.06); color: var
  * the form is a 36px circle — the same hitbox as the other
  * title-bar buttons — and the toggle reads as a plain icon button
  * both collapsed and at the left end of the open pill. Open it is
- * the old pill again: 42px tall, max 560px wide, theme card surface
- * with a hairline border. No headphones icon — AniStation has no
+ * 42px tall, 400px wide (v0.4.8: down from 560px — the old bar was
+ * far wider than a search field needs), theme card surface with a
+ * hairline border. max-width 38vw + flex-shrink keep it inside the
+ * 960px min window: at 960px it caps at ~365px and shrinks further
+ * instead of pushing the avatar / window controls off-screen.
+ * Animation (v0.4.8): ease-out-expo cubic-bezier(.16, 1, .3, 1) —
+ * fast start, long soft settle, no overshoot so the bar never
+ * overshoots into the spacer — 340ms opening, 280ms closing, with
+ * the input fading + sliding in from the icon and the X popping in
+ * slightly behind it. No headphones icon — AniStation has no
  * Recognize feature; never fake one. The dropdown can never render
  * while the bar is collapsed, not even mid-animation, where it
  * would squeeze into the icon's width. */
 .tb-search { position: relative; flex: 0 1 auto; width: 36px; height: 42px;
-  display: flex; align-items: center;
+  display: flex; align-items: center; will-change: width;
   border-radius: 50%; border: 1px solid transparent; background: transparent;
-  transition: width 240ms cubic-bezier(.22, 0, .28, 1), border-radius 240ms cubic-bezier(.22, 0, .28, 1),
-    background 130ms cubic-bezier(.22, 0, .28, 1), border-color 130ms cubic-bezier(.22, 0, .28, 1); }
-.tb-search.open { width: 560px; max-width: 42vw; height: 42px;
-  border-radius: 21px; border-color: var(--line); background: var(--card); }
+  transition: width 280ms cubic-bezier(.16, 1, .3, 1), border-radius 280ms cubic-bezier(.16, 1, .3, 1),
+    background 160ms ease, border-color 160ms ease; }
+.tb-search.open { width: 400px; max-width: 38vw; height: 42px;
+  border-radius: 21px; border-color: var(--line); background: var(--card);
+  transition: width 340ms cubic-bezier(.16, 1, .3, 1), border-radius 340ms cubic-bezier(.16, 1, .3, 1),
+    background 160ms ease, border-color 160ms ease; }
 .tb-search.open:focus-within { border-color: var(--muted); }
 /* The magnifier is a real button now: it opens the bar, and closes it
    again when it is already open. Round, so it reads as a plain icon
@@ -751,19 +795,23 @@ html[data-theme="light"] .tb-btn:hover { background: rgba(0,0,0,.06); color: var
 .tb-search #searchInput { flex: 1 1 auto; min-width: 0; width: 0; padding: 0;
   border: 0; border-radius: 0; outline: none; background: transparent;
   color: var(--text); font-size: 15px;
-  opacity: 0; pointer-events: none;
-  transition: opacity 160ms cubic-bezier(.22, 0, .28, 1) 60ms, padding 240ms cubic-bezier(.22, 0, .28, 1); }
-.tb-search.open #searchInput { width: auto; padding: 0 4px 0 2px; opacity: 1; pointer-events: auto; }
-.tb-search #searchInput::placeholder { color: var(--muted); opacity: 1; }
+  opacity: 0; pointer-events: none; transform: translateX(-6px);
+  transition: opacity 200ms ease 70ms, transform 300ms cubic-bezier(.16, 1, .3, 1) 30ms,
+    padding 300ms cubic-bezier(.16, 1, .3, 1); }
+.tb-search.open #searchInput { width: auto; padding: 0 4px 0 2px; opacity: 1; pointer-events: auto; transform: translateX(0); }
+.tb-search #searchInput::placeholder { color: var(--muted); opacity: 0;
+  transition: opacity 200ms ease 110ms; }
+.tb-search.open #searchInput::placeholder { opacity: 1; }
 /* The X only exists while the bar is open; it closes the bar (Esc does
    the same). Hidden with width 0 so it takes no space when collapsed. */
 .tb-search .search-close { flex: 0 0 auto; width: 0; height: 28px; padding: 0; margin: 0;
   display: grid; place-items: center;
   border: 0; border-radius: 50%; background: transparent;
   color: var(--muted); cursor: pointer; opacity: 0; pointer-events: none;
-  transition: opacity 160ms cubic-bezier(.22, 0, .28, 1) 60ms,
-    background 130ms cubic-bezier(.22, 0, .28, 1), color 130ms cubic-bezier(.22, 0, .28, 1); }
-.tb-search.open .search-close { width: 28px; margin-right: 3px; opacity: 1; pointer-events: auto; }
+  transform: scale(.7);
+  transition: opacity 200ms ease 90ms, transform 260ms cubic-bezier(.34, 1.4, .5, 1) 60ms,
+    background 130ms ease, color 130ms ease; }
+.tb-search.open .search-close { width: 28px; margin-right: 3px; opacity: 1; pointer-events: auto; transform: scale(1); }
 .tb-search .search-close:hover { background: rgba(255,255,255,.10); color: var(--text); }
 html[data-theme="light"] .tb-search .search-close:hover { background: rgba(0,0,0,.06); color: var(--text); }
 .tb-search .search-close span { display: flex; }
@@ -847,7 +895,7 @@ body.player-mode .tb-brand { pointer-events: none; }
 .view { animation: viewIn .22s ease; }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 #main { scroll-behavior: smooth; }
-.btn, .chip, .tab, .side-nav-btn, .you-row, .ep-row, .tl-card, .card img {
+.btn, .chip, .tab, .side-nav-btn, .you-row, .ep-card, .tl-card, .card img {
   transition: background .15s ease, filter .15s ease, transform .2s ease; }
 
 /* --- generic bottom sheet (v0.3.0): Download All, Add-to-list.

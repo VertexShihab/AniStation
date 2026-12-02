@@ -705,10 +705,11 @@ async function renderHomeFeed() {
 
 /* ---------------- search ---------------- */
 // Animated icon search (AniFam round 7, ported): the search is an
-// icon until opened — the bar expands from the magnifier with a width
-// transition and collapses back the same way. Esc, the X, and clicking
-// the magnifier again all close it; the query is kept, so reopening
-// restores what was typed.
+// icon until opened — the bar expands from the magnifier to 400px
+// (v0.4.8, down from 560px) with a 340ms ease-out-expo width
+// transition and collapses back in 280ms the same way. Esc, the X,
+// and clicking the magnifier again all close it; the query is kept,
+// so reopening restores what was typed.
 function openSearch() {
   if (els.searchForm.classList.contains("open")) {
     // Already open, but the input may have lost focus (e.g. after
