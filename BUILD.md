@@ -13,6 +13,56 @@ no GitHub releases existed; remote tags v0.2.0, v0.2.1, v0.3.1,
 v0.4.1, v0.4.2, v0.4.4 deleted — v0.4.5 is now the only tag.
 No GitHub release, no Drive/Muse-storage upload.**
 
+## Status: v0.4.6 — centered window, auth window buttons, clean wait screen, fullscreen hides top bars, in-app updates (2026-12-02)
+
+PC-test feedback round on top of v0.4.5, from the user's own Windows test (8 screenshots).
+Local only so far — NOT committed, pushed, tagged, or built yet.
+
+- **Window opens centered:** `tauri.conf.json` window block gained `"center": true`
+  (no position-restore logic existed to fight it). Verified on the VM: 1360x860
+  window at exactly X=40, Y=20 on a 1440x900 screen (0px error).
+- **Auth screen window controls:** min / maximize-restore / close buttons at the
+  top-right of the auth AND wait screens (30x24, same glyphs/hover as the main
+  title bar, close hover #E81123). No full title bar on auth — just the buttons.
+- **Wait screen redesigned:** the three redundant instruction paragraphs are gone.
+  Spinner + one waiting line + one short instruction + small labelled paste-box
+  fallback + Complete sign-in / Reopen browser page / Cancel. Light-theme spinner
+  was white-on-white — now theme-aware (`var(--text)` arc).
+- **Google auto-return — honest verdict:** the Return page was re-fetched three
+  ways with realistic hashes — same 688-byte static page every time; its script
+  only reads `location.hash` and unhides the link. No meta refresh, no timers, no
+  auto-navigation of any kind. The click on "Open AniStation" (+ "Always allow"
+  once in Chrome) is unavoidable until AniStation's server changes that page.
+  Install-time protocol registration IS wired (tauri-bundler NSIS/MSI templates
+  write `Software\Classes\com.anistation.android`); his screenshot proves Chrome
+  already knows the app handles the scheme.
+- **Fullscreen player hides ALL top bars (player only):** in true fullscreen (F)
+  and in a maximized player window, the title bar + player header both hide on
+  the same 3s idle timer as the bottom chrome; mouse move brings them back; F/Esc
+  exit restores them. Windowed player unchanged; home/details maximize KEEPS the
+  title bar. Verified with real BLEACH ep4 playback.
+- **In-app update check:** new `src-tauri/src/updater.rs` (`check_update` /
+  `download_update` / `launch_installer`) against the public GitHub releases.
+  Launch auto-check once per launch (quiet when up to date/offline, toggleable);
+  You → Settings "Check for Updates" now works for real (the old stub checked the
+  Android updates feed and could never report a desktop update). Newer version →
+  dialog with version + notes + "Download & Install" (downloads the NSIS exe,
+  verifies size + SHA-256, launches it). This is check + download-and-run, NOT
+  silent auto-update (that needs the Tauri updater plugin + signing keys).
+- **Integration fixes:** the light-theme spinner was still white-on-white after
+  the first fix because `player.css` (loaded after `styles.css`) had its own
+  white `.spinner` rule — fixed in both files (grey track + `var(--text)` arc;
+  dark theme unchanged, arc ≈ white as before). VM note: the WebKit disk cache
+  serves stale CSS/JS as 304s across restarts — verification had to clear
+  `WebKitCache` twice (About row showed stale v0.4.5, spinner stayed white)
+  before the fresh files rendered; release builds embed the frontend, so this
+  staleness cannot happen on his PC.
+- **Known pre-existing issues found during verification (NOT fixed in this round):**
+  resuming an episode with saved progress near the end fails on the VM with a
+  `bufferAppendError` (resume seek on `loadedmetadata` trips WebKitGTK MSE;
+  fresh episodes play fine); `/v2/anime/sources` no longer returns a `playback`
+  object/playlist key — mimi master playlists are now plaintext HLS.
+
 ## Status: v0.4.5 — rename to "AniStation", Google login fixes, profile pic, minimal player bar, VLC keys, polish (2026-12-02)
 
 Final polish round on top of v0.4.4, from the user's own PC test (3 screenshots).

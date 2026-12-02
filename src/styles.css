@@ -373,7 +373,7 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .player-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,.7); color: #fff; font-size: 15px; text-align: center; padding: 20px; z-index: 8; }
 .player-overlay.error { color: #fca5a5; }
-.spinner { width: 44px; height: 44px; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff;
+.spinner { width: 44px; height: 44px; border: 4px solid rgba(128,128,128,.35); border-top-color: var(--text);
   border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #playerWrap.idle { cursor: none; }
@@ -572,6 +572,42 @@ input[type="range"].slider { width: 180px; accent-color: var(--red); }
 #authCreateForm .field span, #authGoogleWait p, #authGoogleFail p { color: var(--muted); }
 #authGoogleFail p { text-align: left; line-height: 1.6; color: var(--text); font-size: 14px; }
 #authScreen .field input, #authScreen .field textarea { background: var(--card2); }
+
+/* Auth window controls (v0.4.6, workstream B): the auth screen has
+ * NO title bar by design, so the three window buttons float at the
+ * top-right instead. They reuse the main title bar's .win-btn base
+ * (30x24, transparent, same hover fills in both themes); the glyphs
+ * below are the SAME 1px hand-drawn strokes as the main bar's
+ * #winMin / #winMax / #winClose — minimize 10px line, maximize
+ * 10x10 square (2px stroke), restore two offset 8x8 squares, close
+ * X from two +/-5 diagonals — and close hovers #E81123, pressed
+ * #B80F1D. The maximize glyph flips to restore when maximized,
+ * synced from live window state in auth.js. */
+.auth-win { position: fixed; top: 8px; right: 3px; display: flex; gap: 2px; z-index: 5; }
+#authWinMin::before { left: 10px; top: 11px; width: 10px; height: 1px; }
+#authWinMax::before { left: 10px; top: 7px; width: 10px; height: 10px;
+  background: transparent; border: 2px solid currentColor; border-radius: 2px; box-sizing: border-box; }
+#authWinMax.maximized::before { left: 10px; top: 9px; width: 8px; height: 8px; border-width: 1.5px; }
+#authWinMax.maximized::after { left: 12px; top: 7px; width: 8px; height: 8px;
+  background: transparent; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; }
+#authWinClose::before, #authWinClose::after { left: 8px; top: 11px; width: 14px; height: 1px; }
+#authWinClose::before { transform: rotate(45deg); }
+#authWinClose::after { transform: rotate(-45deg); }
+#authWinClose:hover { background: #e81123; color: #fff; }
+#authWinClose:active { background: #b80f1d; color: #fff; }
+
+/* Google sign-in wait screen (v0.4.6, workstream C): minimal —
+ * spinner, one waiting line, one short instruction, the paste-box
+ * fallback (small, labelled), three buttons. The three redundant
+ * paragraphs are gone. */
+#authGoogleWait .wait-title { text-align: center; color: var(--text); font-size: 16px; margin: 14px 0 8px; }
+#authGoogleWait .wait-hint { text-align: center; line-height: 1.55; margin: 0 0 18px; }
+#authGoogleWait .wait-fallback { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+#authGooglePaste { width: 100%; box-sizing: border-box; }
+#authGoogleWait .wait-err { min-height: 1em; margin: 8px 0 0; }
+#authGoogleWait .wait-row { display: flex; gap: 8px; margin-top: 8px; }
+#authGoogleWait .wait-row .btn { flex: 1 1 0; }
+#authGoogleCancel { margin-top: 12px; }
 
 /* bottom sheet (update / confirm) — centered glass sheet, radius 20 */
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 280;

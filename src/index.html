@@ -66,7 +66,7 @@
     </div>
     <div class="side-foot">
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation v0.4.5</div>
+      <div class="side-version">AniStation v0.4.6</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -257,6 +257,16 @@
        done ONLY by the pointerdown handler in auth.js, which excludes
        buttons / inputs / textareas and calls startDragging() itself. -->
   <div class="auth-card">
+    <!-- v0.4.6 (workstream B): the auth screen has NO title bar by
+         design, so the three window buttons float at the top-right
+         instead — same 30x24 hitboxes / glyphs / hover states as the
+         main title bar, wired in auth.js. Visible on every auth
+         panel (main, create, Google wait, fail). -->
+    <div class="auth-win">
+      <button id="authWinMin" class="win-btn" data-tauri-drag-region="false" aria-label="Minimize"></button>
+      <button id="authWinMax" class="win-btn" data-tauri-drag-region="false" aria-label="Maximize"></button>
+      <button id="authWinClose" class="win-btn" data-tauri-drag-region="false" aria-label="Close"></button>
+    </div>
     <div class="sheet-logo"><img class="logo-img-lg" src="assets/icon.png" alt=""></div>
     <div class="auth-name">AniStation</div>
     <p class="auth-tag">Your anime, your list, your nights.</p>
@@ -276,11 +286,21 @@
       <button class="link-btn auth-guest" id="acBack"><span data-ico="chevronLeft"></span> Back</button>
       <p id="acMsg" class="muted small"></p>
     </div>
+    <!-- Google sign-in wait (v0.4.6, workstream C): minimal — spinner,
+         one waiting line, one short instruction, the paste-box
+         fallback, three buttons. The three redundant paragraphs
+         (incl. the "Google error page" one) are deleted outright. -->
     <div id="authGoogleWait" class="hidden">
       <div class="spinner" style="margin: 10px auto;"></div>
-      <p>Waiting for Google sign-in in your browser…</p>
-      <p id="authGoogleMsg" class="muted small"></p>
-      <p class="muted small">If the browser shows a Google error page, Cancel below and use a local account instead — Google sign-in needs AniStation's server to finish.</p>
+      <p class="wait-title">Waiting for Google sign-in in your browser…</p>
+      <p id="authGoogleMsg" class="muted small wait-hint">On the "Return to AniStation" page, click "Open AniStation". If Chrome asks, tick "Always allow" once.</p>
+      <label class="wait-fallback" for="authGooglePaste">If the app doesn't open, paste the return link here:</label>
+      <input id="authGooglePaste" type="text" placeholder="com.anistation.android://oauth/google#…" autocomplete="off" spellcheck="false" data-tauri-drag-region="false">
+      <p id="authGooglePasteErr" class="muted small wait-err"></p>
+      <div class="wait-row">
+        <button class="btn pill white block" id="authGoogleComplete" data-tauri-drag-region="false">Complete sign-in</button>
+        <button class="btn pill block" id="authGoogleReopen" data-tauri-drag-region="false">Reopen browser page</button>
+      </div>
       <button class="btn pill block" id="authGoogleCancel">Cancel</button>
     </div>
     <div id="authGoogleFail" class="hidden">

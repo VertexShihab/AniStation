@@ -1,4 +1,4 @@
-/* AniStation v0.4.5 — player styles ONLY.
+/* AniStation v0.4.6 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
  * Chrome (top/bottom bars) is FULLY TRANSPARENT (v0.4.5 follow-up 2):
@@ -25,7 +25,7 @@
 .player-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,.7); color: #fff; font-size: 15px; text-align: center; padding: 20px; z-index: 8; }
 .player-overlay.error { color: #fca5a5; }
-.spinner { width: 44px; height: 44px; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff;
+.spinner { width: 44px; height: 44px; border: 4px solid rgba(128,128,128,.35); border-top-color: var(--text);
   border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -210,11 +210,28 @@
 /* --- minimal main titlebar in player mode (v0.4.5): the popup
  * starts below the 48px player-mode titlebar instead of covering
  * it, so the trimmed bar (logo + name + window controls, see
- * styles.css body.player-mode) stays visible during playback —
- * windowed popup and fullscreen alike (fullscreen now targets the
- * document, see toggleFullscreen in player.js). The player's own
- * top bar keeps working unchanged below it. --- */
+ * styles.css body.player-mode) stays visible during playback in
+ * the WINDOWED popup. v0.4.6 (Workstream E): in TRUE fullscreen or
+ * a MAXIMIZED player window the bar hides on idle instead — see
+ * the player-top-hidden rules below; the popup then expands into
+ * the freed 48px (top: 0). The player's own top bar keeps working
+ * unchanged below it. --- */
 body.player-mode .player-popup { top: 48px; }
+/* --- fullscreen / maximized player hides ALL top bars (v0.4.6,
+ * Workstream E) ---
+ * The body class is set by syncTopBars() in player.js: player open
+ * AND (true fullscreen OR window maximized) AND idle (the same idle
+ * timer as the bottom chrome — mouse move wakes everything again).
+ * #titlebar lives outside #playerWrap, so it is hidden here —
+ * display:none pulls it out of the flex shell and the fixed popup
+ * expands into the freed 48px. The player header row (.p-top) is a
+ * .p-chrome inside the wrap, so the existing
+ * `#playerWrap.idle .p-chrome` rule already hides it; no extra rule
+ * is needed. A windowed, non-maximized player never gets the class
+ * (shot-6 look untouched); non-player screens never get it either
+ * (syncTopBars only hides while the popup is open). */
+body.player-mode.player-top-hidden #titlebar { display: none; }
+body.player-mode.player-top-hidden .player-popup { top: 0; }
 .player-popup-card { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .player-popup-card #playerWrap { width: 100%; max-height: 100%; max-width: 100%;
   border-radius: 0; box-shadow: none; }
@@ -226,16 +243,14 @@ body.player-mode .player-popup { top: 48px; }
 #playerWrap[data-aspect="1:1"] { aspect-ratio: 1/1; }
 #playerWrap[data-aspect="5:4"] { aspect-ratio: 5/4; }
 /* --- FULLSCREEN aspect ratios (v0.4.2, v0.4.5): the fullscreen
- * element is now the whole DOCUMENT (v0.4.5 — so the minimal main
- * titlebar stays visible above the player in fullscreen too), and
- * the browser's :fullscreen UA sheet pins THAT to 100%x100%, not
- * the wrap. The VIDEO element is still resized directly per ratio
- * (object-fit: cover crops the source into the new frame, flex
- * centres it in the wrap) — sizing the wrap alone never moved the
- * video, that is why A once only showed a toast and the video never
- * changed. 16:9 is the normal full frame (contain); the rest crop
- * to their frame. The video area is 48px shorter than before: the
- * titlebar's share. --- */
+ * element is now the whole DOCUMENT (v0.4.5). The VIDEO element is
+ * still resized directly per ratio (object-fit: cover crops the
+ * source into the new frame, flex centres it in the wrap) — sizing
+ * the wrap alone never moved the video, that is why A once only
+ * showed a toast and the video never changed. 16:9 is the normal
+ * full frame (contain); the rest crop to their frame. v0.4.6: in
+ * fullscreen the titlebar hides on idle (Workstream E), so the
+ * video area is the full screen then, not 48px shorter. --- */
 #playerWrap.fs #video { object-fit: cover; }
 #playerWrap.fs[data-aspect="16:9"] #video { width: 100%; height: 100%; object-fit: contain; }
 #playerWrap.fs[data-aspect="16:10"] #video { width: calc(100vh * 16 / 10); height: 100%; }

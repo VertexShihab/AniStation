@@ -1,4 +1,4 @@
-/* AniStation v0.4.5 — Auth screen (Route$Auth).
+/* AniStation v0.4.6 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — the REAL server flow, recovered from the
  *      APK (v0.4.3): the app asks AniStation's server to start the
@@ -28,6 +28,7 @@
     $("authClose").classList.toggle("hidden", !settings.account);
     showPanel("authMain");
     screen.classList.remove("hidden");
+    syncAuthWinMax();
     els.titlebar.classList.add("hidden");
     els.shell.classList.add("hidden");
     // The create-account avatar starts as the neutral guest avatar.
@@ -64,6 +65,31 @@
     if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
     try { await window.__TAURI__?.window?.getCurrentWindow?.()?.startDragging(); } catch { /* no window api */ }
   });
+
+  /* ---------- auth window controls (v0.4.6, workstream B) ----------
+   * The auth screen has no title bar, so the three buttons float at
+   * its top-right — the SAME Tauri commands as the main title bar
+   * in app.js (minimize / toggleMaximize / close), and the maximize
+   * glyph flips to restore from live window state, synced on click
+   * and on OS resize like syncWinMax() in app.js. */
+  const authWin = () => window.__TAURI__?.window?.getCurrentWindow?.() || null;
+  async function syncAuthWinMax() {
+    const w = authWin();
+    if (!w) return;
+    try { $("authWinMax").classList.toggle("maximized", await w.isMaximized()); } catch { /* no window api */ }
+  }
+  $("authWinMin").onclick = async () => { try { await authWin()?.minimize(); } catch { /* no window api */ } };
+  $("authWinMax").onclick = async () => {
+    const w = authWin();
+    if (!w) return;
+    try { await w.toggleMaximize(); await syncAuthWinMax(); } catch { /* no window api */ }
+  };
+  $("authWinClose").onclick = async () => { try { await authWin()?.close(); } catch { window.close(); } };
+  try {
+    const w = authWin();
+    if (w && typeof w.onResized === "function") w.onResized(() => { syncAuthWinMax(); });
+  } catch { /* no window api */ }
+  syncAuthWinMax();
 
   /* ---------- Continue as guest ---------- */
   $("authGuest").onclick = () => {
@@ -142,62 +168,28 @@
     try { await invoke("auth_google_cancel"); } catch { /* already idle */ }
   }
 
-  // Paste box (built here — index.html has no slot for it): the user
-  // copies the "Open AniStation" link from the browser's Return page
-  // (right-click → Copy link address) and pastes it here when the OS
-  // did not hand the link back to the app itself.
-  let googlePasteBox = null;
+  // Paste box (v0.4.6: static markup in index.html now, no longer
+  // built here): the user copies the "Open AniStation" link from the
+  // browser's Return page (right-click → Copy link address) and
+  // pastes it here when the OS did not hand the link back to the app
+  // itself. Accept logic is unchanged: auth_google_exchange takes a
+  // custom-scheme URL, an https return URL, or a bare state.ticket.
   let googleStartUrl = "";
-  function ensureGooglePasteBox() {
-    if (googlePasteBox) return googlePasteBox;
-    const wait = $("authGoogleWait");
-    const box = document.createElement("div");
-    box.style.cssText = "margin: 12px 0; text-align: left;";
-    box.innerHTML =
-      '<p class="muted small" style="margin: 0 0 6px;">Back in the browser, after signing in, the page says "Return to AniStation" — click its "Open AniStation" link there (the page never opens the app by itself; if Chrome asks, tick "Always allow"). If the app still did not open, right-click the link, copy it, and paste it here:</p>';
-    const input = document.createElement("input");
-    input.type = "text";
-    input.placeholder = "com.anistation.android://oauth/google#…";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.setAttribute("data-tauri-drag-region", "false");
-    input.style.cssText = "width: 100%; box-sizing: border-box;";
-    const row = document.createElement("div");
-    row.style.cssText = "display: flex; gap: 8px; margin-top: 8px;";
-    const completeBtn = document.createElement("button");
-    completeBtn.className = "btn pill white block";
-    completeBtn.textContent = "Complete sign-in";
-    completeBtn.setAttribute("data-tauri-drag-region", "false");
-    const reopenBtn = document.createElement("button");
-    reopenBtn.className = "btn pill block";
-    reopenBtn.textContent = "Reopen browser page";
-    reopenBtn.setAttribute("data-tauri-drag-region", "false");
-    row.appendChild(completeBtn);
-    row.appendChild(reopenBtn);
-    box.appendChild(input);
-    box.appendChild(row);
-    const err = document.createElement("p");
-    err.className = "muted small";
-    err.style.cssText = "margin: 8px 0 0; min-height: 1em;";
-    box.appendChild(err);
-    // Insert above the Cancel button.
-    wait.insertBefore(box, $("authGoogleCancel"));
-    completeBtn.onclick = async () => {
-      const link = input.value.trim();
-      if (!link) { err.textContent = "Paste the link from the browser first."; return; }
-      err.textContent = "";
-      completeBtn.disabled = true;
-      await completeGoogleSignIn(link);
-      completeBtn.disabled = false;
-    };
-    reopenBtn.onclick = async () => {
-      if (!googleStartUrl) return;
-      try { await invoke("open_url", { url: googleStartUrl }); }
-      catch { err.textContent = "Could not reopen the browser — copy the address from the earlier tab."; }
-    };
-    googlePasteBox = { box, input, err };
-    return googlePasteBox;
-  }
+  const googlePasteInput = $("authGooglePaste");
+  const googlePasteErr = $("authGooglePasteErr");
+  $("authGoogleComplete").onclick = async () => {
+    const link = googlePasteInput.value.trim();
+    if (!link) { googlePasteErr.textContent = "Paste the link from the browser first."; return; }
+    googlePasteErr.textContent = "";
+    $("authGoogleComplete").disabled = true;
+    await completeGoogleSignIn(link);
+    $("authGoogleComplete").disabled = false;
+  };
+  $("authGoogleReopen").onclick = async () => {
+    if (!googleStartUrl) return;
+    try { await invoke("open_url", { url: googleStartUrl }); }
+    catch { googlePasteErr.textContent = "Could not reopen the browser — copy the address from the earlier tab."; }
+  };
 
   async function completeGoogleSignIn(link) {
     $("authGoogleMsg").textContent = "Finishing sign-in…";
@@ -238,8 +230,9 @@
       return;
     }
     googleStartUrl = (started && started.url) || "";
-    ensureGooglePasteBox();
-    $("authGoogleMsg").textContent = "A browser window opened — sign in with Google there. On the \"Return to AniStation\" page, click \"Open AniStation\" to come back here (Chrome may ask once — tick \"Always allow\"). If the app still does not open, paste that link below.";
+    googlePasteInput.value = "";
+    googlePasteErr.textContent = "";
+    $("authGoogleMsg").textContent = "On the \"Return to AniStation\" page, click \"Open AniStation\". If Chrome asks, tick \"Always allow\" once.";
     googlePollStarted = Date.now();
     clearInterval(googlePoll);
     googlePoll = setInterval(async () => {
@@ -285,7 +278,6 @@
           const st = await invoke("auth_google_status");
           if (st.status === "code" && st.code) {
             showPanel("authGoogleWait");
-            ensureGooglePasteBox();
             await completeGoogleSignIn(st.code);
           }
         } catch { /* no deep link — normal boot */ }

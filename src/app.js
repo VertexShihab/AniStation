@@ -131,6 +131,7 @@ const DEFAULT_SETTINGS = {
   account: null,
   backup: { freq: "Never", saveLocal: true, includeList: true },
   skippedVersion: null, lastBackup: null,
+  autoUpdateCheck: true, // v0.4.6: check GitHub releases once per launch
   perAnime: {},
 };
 let settings = (() => {
@@ -909,24 +910,48 @@ function renderSchedule() {
   });
 }
 
-/* ---------------- update check ---------------- */
-async function checkUpdates(showSheetIfNew) {
+/* ---------------- update check (v0.4.6) ---------------- */
+/* GitHub releases of VertexShihab/AniStation-Desktop are the source
+ * of truth (Rust `updater::check_update`). The old Android updates
+ * feed (`api_updates`, versionCode 8) is NOT used here: it can never
+ * report a desktop update. This is check + download-and-run-the-
+ * installer, NOT a silent background auto-update (that would need
+ * the Tauri updater plugin + signing keys).
+ * `manual` = the user tapped Check for Updates: always report a
+ * result. On launch (`manual=false`): quiet when up to date, quiet
+ * when offline — no toast spam. */
+let updateDismissedFor = null; // session-only "Later" for this version
+async function checkForUpdates(manual) {
+  let info;
   try {
-    const u = await invoke("api_updates");
-    if (!u) return null;
-    const latest = u.latestVersionCode || 0;
-    if (latest > 8 && u.updateAvailable !== false) {
-      if (settings.skippedVersion === u.latestVersionName) return u;
-      if (showSheetIfNew) showUpdateSheet(u);
-      return u;
-    }
-    return u;
-  } catch { return null; }
+    info = await invoke("check_update");
+  } catch (e) {
+    if (manual) toast("Could not check for updates right now.");
+    return null;
+  }
+  if (!info) {
+    if (manual) toast("Could not check for updates right now.");
+    return null;
+  }
+  window.appVersion = info.current_version; // About / Settings display
+  if (info.update_available) {
+    // A remembered skip or this session's "Later" only quiets the
+    // launch check — a manual check always shows the dialog.
+    if (!manual && (updateDismissedFor === info.latest_version
+      || settings.skippedVersion === info.latest_version)) return info;
+    showUpdateSheet(info);
+  } else if (manual) {
+    toast("You're on the latest version.");
+  }
+  return info;
 }
+window.checkForUpdates = checkForUpdates;
+let pendingUpdate = null;
 function showUpdateSheet(u) {
-  els.updVersion.textContent = "v" + (u.latestVersionName || "");
+  pendingUpdate = u;
+  els.updVersion.textContent = "v" + (u.latest_version || "");
   els.updNotes.innerHTML = "";
-  const notes = u.releaseNotes || [];
+  const notes = u.release_notes || [];
   notes.slice(0, 3).forEach((n) => {
     const li = document.createElement("li");
     li.textContent = n;
@@ -936,20 +961,56 @@ function showUpdateSheet(u) {
     els.updMore.textContent = `+ ${notes.length - 3} more`;
     els.updMore.classList.remove("hidden");
   } else els.updMore.classList.add("hidden");
+  els.updNow.textContent = "Download & Install";
+  els.updNow.disabled = false;
+  els.updSkip.textContent = "Later";
   els.updateSheet.classList.remove("hidden");
 }
-els.updNow.onclick = () => {
-  els.updateSheet.classList.add("hidden");
-  // Desktop builds are published on GitHub (the updates feed is the
-  // Android app's); open the releases page in the system browser.
-  invoke("open_url", { url: "https://github.com/VertexShihab/AniStation-Desktop/releases" })
-    .catch(() => toast("Open github.com/VertexShihab/AniStation-Desktop/releases"));
+window.showUpdateSheet = showUpdateSheet;
+els.updNow.onclick = async () => {
+  const u = pendingUpdate;
+  if (!u || !u.asset_url) {
+    // No Windows installer in this release: fall back to the releases
+    // page in the browser instead of failing silently.
+    els.updateSheet.classList.add("hidden");
+    invoke("open_url", { url: u?.html_url || "https://github.com/VertexShihab/AniStation-Desktop/releases" })
+      .catch(() => toast("Open github.com/VertexShihab/AniStation-Desktop/releases"));
+    return;
+  }
+  els.updNow.disabled = true;
+  els.updNow.textContent = "Downloading…";
+  let downloaded;
+  try {
+    downloaded = await invoke("download_update", {
+      assetUrl: u.asset_url, assetName: u.asset_name,
+      expectedSize: u.asset_size || 0, expectedSha256: u.asset_sha256 || "",
+    });
+  } catch (e) {
+    els.updNow.disabled = false;
+    els.updNow.textContent = "Download & Install";
+    toast("Download failed. Check your connection and try again.");
+    return;
+  }
+  els.updNow.textContent = "Starting installer…";
+  try {
+    await invoke("launch_installer", { path: downloaded.path });
+    els.updateSheet.classList.add("hidden");
+    toast("Installer downloaded — starting setup…");
+  } catch (e) {
+    // The download itself succeeded (size + SHA-256 verified) — only
+    // starting the installer failed. Say so, instead of claiming the
+    // download failed: the file is in the temp folder, ready to run.
+    els.updNow.disabled = false;
+    els.updNow.textContent = "Download & Install";
+    toast("Installer downloaded to your temp folder — open it to install.");
+  }
 };
 els.updSkip.onclick = () => {
   els.updateSheet.classList.add("hidden");
-  checkUpdates(false).then((u) => {
-    if (u?.latestVersionName) { settings.skippedVersion = u.latestVersionName; saveSettings(); }
-  });
+  // "Later": quiet for this version for the rest of this launch
+  // (the auto-check runs once per launch anyway). A manual check
+  // still shows the dialog.
+  if (pendingUpdate?.latest_version) updateDismissedFor = pendingUpdate.latest_version;
 };
 
 /* ---------------- boot ---------------- */
@@ -973,6 +1034,11 @@ async function ensureProxyBase() {
     // stays hidden until the user picks sign-in / create / guest.
     if (settings.account) els.shell.classList.remove("hidden");
   }, 500);
-  // update check on launch (sheet is skippable, "Skip Version" remembered)
-  setTimeout(() => checkUpdates(true), 2500);
+  // Update check on launch (once per launch, background, quiet
+  // when up to date or offline) — off when the user turned it off
+  // in You → Settings. No silent auto-update: a newer version only
+  // ever shows the dialog; installing always runs the installer.
+  if (settings.autoUpdateCheck !== false) {
+    setTimeout(() => checkForUpdates(false), 2500);
+  }
 })();

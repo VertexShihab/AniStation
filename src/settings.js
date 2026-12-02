@@ -94,7 +94,7 @@
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.4.5", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.4.6", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -107,12 +107,12 @@
     sel.onchange = () => { settings.appearance = sel.value; saveSettings(); applyAppearance(); };
     appRow.appendChild(sel);
     appCard.appendChild(appRow);
-    appCard.appendChild(row(ICO.upload, "Check for Updates", "", async () => {
-      const u = await checkUpdates(false);
-      if (u && (u.latestVersionCode || 0) > 8) showUpdateSheet(u);
-      else if (u) toast("You're on the latest version.");
-      else toast("Could not check for updates right now.");
+    appCard.appendChild(row(ICO.upload, "Check for Updates", window.appVersion ? "v" + window.appVersion : "", () => {
+      // Manual check: always reports a result — the update dialog
+      // when a newer version exists, "latest version" when not.
+      window.checkForUpdates(true);
     }));
+    appCard.appendChild(toggleRow(ICO.bell, "Check for updates on launch", "Quietly check GitHub releases when the app starts — nothing shows when you're up to date", () => settings.autoUpdateCheck !== false, (v) => { settings.autoUpdateCheck = v; }));
     body.appendChild(appCard);
 
     body.appendChild(section("Preferences"));
@@ -159,7 +159,7 @@
         <label class="field"><span>Name</span><input id="epName" value="${esc(p.name)}"></label>
         <label class="field"><span>Handle</span><input id="epHandle" value="${esc(p.handle)}"></label>
         <label class="field"><span>Bio</span><textarea id="epBio" rows="3">${esc(p.bio || "")}</textarea></label>
-        <p>Your profile is stored only on this device. There is no account in v0.4.5.</p>
+        <p>Your profile is stored only on this device. There is no account in v0.4.6.</p>
         <button class="btn pill white" id="epSave">Save profile</button></div>`;
       body.querySelector("#epAvatarBtn").onclick = () => els.avatarInput.click();
       els.avatarInput.onchange = () => {
@@ -245,7 +245,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation", version: "0.4.5", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.4.6", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -320,7 +320,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation", version: "0.4.5", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.4.6", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -377,16 +377,16 @@
           <button class="btn pill white block" id="connRefresh">Refresh connections</button>
           <p class="muted small">Your connections are encrypted and saved to your AniStation account. List changes, including removals, sync automatically. Existing tracker scores and notes are preserved when updating entries.</p>
           <p class="muted small">Sign-in is required to use this API.</p>
-          <p class="muted small"><b>Honest note (v0.4.5):</b> AniList/MAL OAuth needs client credentials the app does not expose, so there is no real connect yet. Connecting opens the username-import flow instead, and sync stays local-only for now. Nothing here is faked as connected.</p>
+          <p class="muted small"><b>Honest note (v0.4.6):</b> AniList/MAL OAuth needs client credentials the app does not expose, so there is no real connect yet. Connecting opens the username-import flow instead, and sync stays local-only for now. Nothing here is faked as connected.</p>
           <p id="connMsg" class="muted small"></p>
         </div>`;
       body.appendChild(wrap);
       wrap.querySelector("#connAL").onclick = () => openImportExport();
       wrap.querySelector("#connMAL").onclick = () => {
-        wrap.querySelector("#connMsg").textContent = "MyAnimeList import is not available in v0.4.5 — AniList username import works from Import / Export list.";
+        wrap.querySelector("#connMsg").textContent = "MyAnimeList import is not available in v0.4.6 — AniList username import works from Import / Export list.";
       };
       wrap.querySelector("#connRefresh").onclick = () => {
-        wrap.querySelector("#connMsg").textContent = "No connections yet — sync is local-only in v0.4.5.";
+        wrap.querySelector("#connMsg").textContent = "No connections yet — sync is local-only in v0.4.6.";
       };
     });
   }
@@ -409,7 +409,7 @@
           <div class="info-card" style="cursor:default"><div class="ic">${ICO.link}</div><div><div class="t">Connected apps</div><div class="s">Connect AniList or MyAnimeList for automatic sync, or import and export lists locally.</div></div></div>
         </div>
         <div class="sub-card"><h3>App info</h3>
-          <p>App version 0.4.5</p>
+          <p>App version <span id="aboutVer">${esc(window.appVersion || "…")}</span></p>
           <div class="info-card" id="aboutPrivacy"><div class="ic">${ICO.lock}</div><div><div class="t">Privacy policy</div><div class="s">See how app data is handled.</div></div></div>
           <div class="info-card" id="aboutTerms"><div class="ic">${ICO.file}</div><div><div class="t">Terms of use</div><div class="s">Read the terms for using AniStation.</div></div></div>
         </div>
@@ -418,6 +418,14 @@
           <div class="info-card" id="aboutBug"><div class="ic">${ICO.flag}</div><div><div class="t">Report a bug</div><div class="s">Tell us what went wrong.</div></div></div>
         </div>`;
       body.appendChild(wrap);
+      // App version comes from the app itself (Rust package info),
+      // via the update check — fill it in when the check returns.
+      const verEl = wrap.querySelector("#aboutVer");
+      if (window.appVersion) verEl.textContent = window.appVersion;
+      else invoke("check_update").then((u) => {
+        window.appVersion = u.current_version;
+        verEl.textContent = u.current_version;
+      }).catch(() => { verEl.textContent = ""; });
       wrap.querySelector("#aboutSite").onclick = () => invoke("open_url", { url: "https://anistation.top" });
       wrap.querySelector("#aboutDiscord").onclick = () => invoke("open_url", { url: "https://discord.com/invite/anistation" });
       wrap.querySelector("#aboutPrivacy").onclick = () => openLocalDoc("Privacy policy",
@@ -467,7 +475,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation v0.4.5 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.4.5 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.4.6 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.4.6 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();

@@ -46,6 +46,7 @@ mod auth;
 mod downloads;
 mod hls;
 mod schedule;
+mod updater;
 
 use api::{ApiClient, AppState};
 use auth::AuthState;
@@ -192,6 +193,9 @@ fn main() {
             auth::auth_google_exchange,
             auth::auth_google_revoke,
             auth::auth_google_cancel,
+            updater::check_update,
+            updater::download_update,
+            updater::launch_installer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AniStation");

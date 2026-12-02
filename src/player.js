@@ -1,4 +1,4 @@
-/* AniStation v0.4.5 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.4.6 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -147,17 +147,48 @@
   function hideError() { q("#playerError").classList.add("hidden"); }
 
   /* ---------- idle chrome ---------- */
+  /* Top-bar hide in fullscreen / maximized player (v0.4.6, Workstream E):
+   * in TRUE fullscreen (F / fullscreen button) AND in a MAXIMIZED window
+   * while the player popup is open, the app titlebar AND the player
+   * header row disappear — only the video + bottom chrome remain.
+   * Both bars follow the SAME idle timer as the bottom chrome: they
+   * hide when the wrap goes .idle and return on any mouse move (wake).
+   * The titlebar lives OUTSIDE #playerWrap, so its hide is a body
+   * class (player-top-hidden) that player.css turns into
+   * `#titlebar { display: none }` + `.player-popup { top: 0 }`; the
+   * .p-top header is a .p-chrome inside the wrap, so the existing
+   * `#playerWrap.idle .p-chrome` rule already hides it. The class is
+   * derived, never set directly: player open AND (fullscreen OR
+   * maximized) AND idle. A windowed, non-maximized player never
+   * hides (shot-6 look untouched); home / details never hide —
+   * syncTopBars only ever hides while the popup is open. */
+  let winMaximized = false;
+  function syncTopBars() {
+    const hide = isPopupOpen() && (fsOn || winMaximized) && wrap.classList.contains("idle");
+    document.body.classList.toggle("player-top-hidden", hide);
+  }
+  async function syncMaximized() {
+    try {
+      const w = window.__TAURI__?.window?.getCurrentWindow?.();
+      if (!w) return;
+      winMaximized = await w.isMaximized();
+    } catch { winMaximized = false; }
+    syncTopBars();
+  }
   function wake(hold) {
     wrap.classList.remove("idle");
     clearTimeout(idleTimer);
+    syncTopBars(); // bars return with the chrome (wake = mouse move)
     if (hold || overChrome || sheetOpen) return;
     idleTimer = setTimeout(() => {
       if (!video.paused && !sheetOpen && !overChrome) wrap.classList.add("idle");
+      syncTopBars(); // the same timer hides the top bars too
     }, IDLE_MS);
   }
   function hideChrome() {
     clearTimeout(idleTimer);
     wrap.classList.add("idle");
+    syncTopBars();
   }
   wrap.addEventListener("mousemove", (e) => {
     overChrome = !!e.target.closest?.(".p-top, .p-bottom, .p-sheet, .p-sheet-pop, #skipBox");
@@ -199,6 +230,7 @@
    * bar. Called after every popup / mini transition. */
   function syncPlayerTitlebar() {
     document.body.classList.toggle("player-mode", isPopupOpen());
+    syncTopBars(); // popup open/close/mini re-derives the top-bar hide
   }
   function closePopup() {
     stop();
@@ -217,6 +249,8 @@
     diag = { tOpen: performance.now(), tManifest: 0, tFirstFrame: 0, provider: null };
     if (miniMode) exitMini();
     openPopup();
+    syncMaximized(); // maximized window? re-derive the top-bar hide
+    // (async — lands well before the 3s idle that can hide the bars)
     currentProvider = null;
     paintTitle();
     q("#playerError").classList.add("hidden");
@@ -720,11 +754,12 @@
   }
   function toggleFullscreen() {
     // TRUE fullscreen (v0.3.1, v0.4.5): the fullscreen element is the
-    // WHOLE DOCUMENT, not just the player wrap — that is what keeps
-    // the minimal main titlebar (logo + name + window controls, see
-    // syncPlayerTitlebar) visible above the player in fullscreen,
-    // the same as in the windowed popup. F again (or Esc, or the
-    // button) returns to the previous state.
+    // WHOLE DOCUMENT, not just the player wrap. v0.4.6 (Workstream E):
+    // in fullscreen the minimal main titlebar + the player header row
+    // BOTH hide on idle (syncTopBars, same timer as the bottom chrome)
+    // and return on mouse move — the bar is only guaranteed visible
+    // while the player is windowed. F again (or Esc, or the button)
+    // returns to the previous state.
     // Branches on our own fsOn flag, NOT document.fullscreenElement
     // (see above). Note: in this WebKitGTK the browser exits fullscreen
     // on F by itself, so this exit branch mainly serves the button.
@@ -749,6 +784,7 @@
     }
     paintFullscreen();
     applyAspect(); // re-size the video for the new state (v0.4.2)
+    syncTopBars(); // optimistic fsOn; fullscreenchange re-syncs for real
   }
   // Keep the fullscreen button in step with the real state. No
   // "Press Esc again" hint here: the exit event cannot tell an
@@ -761,8 +797,19 @@
     fsOn = fs;
     paintFullscreen();
     applyAspect(); // video sizing + aspect button follow the real state
+    syncTopBars(); // entering/leaving fullscreen re-derives the hide
     if (sheetOpen) renderSheet(true); // aspect row only in fullscreen
   });
+  // Maximized-window detection (v0.4.6, Workstream E): the titlebar
+  // also hides when the player is open in a MAXIMIZED window (the
+  // user's own words: a maximize click hides the title bar too).
+  // app.js already listens to onResized for its own maximize glyph;
+  // this second listener is independent and only feeds syncTopBars.
+  try {
+    const w = window.__TAURI__?.window?.getCurrentWindow?.();
+    if (w && typeof w.onResized === "function") w.onResized(() => { syncMaximized(); });
+  } catch { /* no window api */ }
+  syncMaximized();
   q("#btnPlay").onclick = togglePlay;
   q("#btnMute").onclick = () => {
     video.muted = !video.muted;

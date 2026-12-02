@@ -12,6 +12,16 @@ same position; time-to-first-frame 5.2 s with the details-page prefetch,
 8.4 s without it. The downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 (v0.2.0) — see `screenshots/` and `BUILD.md`.
 
+**v0.4.6 (2026-12-02, local only — not built yet):** window opens centered;
+auth + wait screens gain min/max/close buttons (no full title bar); wait screen
+redesigned (three redundant paragraphs deleted); fullscreen player hides the
+title bar + header on the idle timer (player only — home/details keep the bar);
+in-app update check against GitHub releases (launch auto-check + You → Settings,
+Download & Install runs the NSIS exe). Google auto-return: the server's Return
+page has no auto-open code at all (re-verified byte-by-byte), so the one click
+on "Open AniStation" stays. See `BUILD.md` ("Status: v0.4.6") and
+`screenshots/v046-*.png`.
+
 **v0.4.5 (2026-12-02):** the app
 is now just **AniStation** everywhere — `productName` is "AniStation"
 (window title, Start menu, uninstall entry, shortcut) and the installers
