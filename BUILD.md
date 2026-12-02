@@ -7,16 +7,17 @@ APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 changes ship inside v0.4.4. v0.4.4 pushed to GitHub + tagged (2026-12-02;
 build run 46850920742, https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46850920742).
 v0.4.5 pushed to GitHub + tagged (2026-12-02); Windows build run
-46880008067 in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46880008067).
-All older releases/tags were removed before this tag (2026-12-02):
-no GitHub releases existed; remote tags v0.2.0, v0.2.1, v0.3.1,
-v0.4.1, v0.4.2, v0.4.4 deleted — v0.4.5 is now the only tag.
-No GitHub release, no Drive/Muse-storage upload.**
+46880008067 SUCCEEDED and release v0.4.5 published (https://github.com/VertexShihab/AniStation-Desktop/releases/tag/v0.4.5).
+v0.4.6 pushed to GitHub + tagged (2026-12-02; commit c5eeb4c); Windows build run
+46905501396 in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46905501396).
+The v0.4.5 release and tag were KEPT this time (user did not order removal) —
+v0.4.6 is added alongside v0.4.5. No Drive/Muse-storage upload.**
 
 ## Status: v0.4.6 — centered window, auth window buttons, clean wait screen, fullscreen hides top bars, in-app updates (2026-12-02)
 
 PC-test feedback round on top of v0.4.5, from the user's own Windows test (8 screenshots).
-Local only so far — NOT committed, pushed, tagged, or built yet.
+Pushed + tagged 2026-12-02 (commit c5eeb4c, tag v0.4.6); Windows build run 46905501396
+in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46905501396).
 
 - **Window opens centered:** `tauri.conf.json` window block gained `"center": true`
   (no position-restore logic existed to fight it). Verified on the VM: 1360x860
