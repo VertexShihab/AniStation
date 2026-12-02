@@ -596,17 +596,12 @@ input[type="range"].slider { width: 180px; accent-color: var(--red); }
 #authWinClose:hover { background: #e81123; color: #fff; }
 #authWinClose:active { background: #b80f1d; color: #fff; }
 
-/* Google sign-in wait screen (v0.4.6, workstream C): minimal —
- * spinner, one waiting line, one short instruction, the paste-box
- * fallback (small, labelled), three buttons. The three redundant
- * paragraphs are gone. */
+/* Google sign-in wait screen (v0.4.7, workstream A): minimal —
+ * spinner, one waiting line, one tiny line, Cancel. The instruction
+ * paragraph, the paste-box fallback and the Complete / Reopen
+ * buttons are gone (user's words, 2026-12-02); their CSS goes too. */
 #authGoogleWait .wait-title { text-align: center; color: var(--text); font-size: 16px; margin: 14px 0 8px; }
 #authGoogleWait .wait-hint { text-align: center; line-height: 1.55; margin: 0 0 18px; }
-#authGoogleWait .wait-fallback { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
-#authGooglePaste { width: 100%; box-sizing: border-box; }
-#authGoogleWait .wait-err { min-height: 1em; margin: 8px 0 0; }
-#authGoogleWait .wait-row { display: flex; gap: 8px; margin-top: 8px; }
-#authGoogleWait .wait-row .btn { flex: 1 1 0; }
 #authGoogleCancel { margin-top: 12px; }
 
 /* bottom sheet (update / confirm) — centered glass sheet, radius 20 */
@@ -690,7 +685,7 @@ body { display: flex; flex-direction: column; height: 100vh; }
  * end #11040e is near-black and vanished against the black above/
  * below, while the bright right end #2c0312 stood out. A flat
  * surface cannot do that. Layout: hamburger / AniStation logo +
- * wordmark / back / forward / refresh / search pill / avatar /
+ * wordmark / back / forward / refresh / search icon (expands) / avatar /
  * window controls. Drag: the whole bar is a drag region except the
  * interactive controls (see app.js pointerdown handler);
  * double-click toggles maximize, like ytm-rs. */
@@ -725,22 +720,55 @@ html[data-theme="light"] .tb-btn:hover { background: rgba(0,0,0,.06); color: var
 #backBtn svg, #fwdBtn svg { width: 24px; height: 24px; }
 #refreshBtn { margin-right: 17px; } /* glyph-to-pill gap 28px measured */
 #refreshBtn svg { width: 16px; height: 16px; }
-/* Search pill: 42px tall, max 560px wide, radius 21, theme card
- * surface with a hairline border (so the white pill still reads on
- * the white light bar), magnifier 18px at left+15, text inset
- * left+54, placeholder "Search anime..." 15pt theme muted. Focus
- * adds the muted border. No headphones icon — AniStation has no
- * Recognize feature; never fake one. */
-.tb-search { flex: 1 1 560px; max-width: 560px; min-width: 120px; }
-.tb-search #searchInput { width: 100%; max-width: none; height: 42px;
-  padding: 0 16px 0 54px; border-radius: 21px; border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--text); font-size: 15px; outline: none; }
+/* Search — AniFam animated icon search (round 7, ported): the search
+ * is a small icon until it is opened. Clicking it expands the bar
+ * from the magnifier with a width transition and collapses back the
+ * same way; the X (or Esc, or the magnifier again) closes it. The
+ * .tb-spacer after the form absorbs the width change, so the avatar
+ * and the window controls never move while it animates. Collapsed
+ * the form is a 36px circle — the same hitbox as the other
+ * title-bar buttons — and the toggle reads as a plain icon button
+ * both collapsed and at the left end of the open pill. Open it is
+ * the old pill again: 42px tall, max 560px wide, theme card surface
+ * with a hairline border. No headphones icon — AniStation has no
+ * Recognize feature; never fake one. The dropdown can never render
+ * while the bar is collapsed, not even mid-animation, where it
+ * would squeeze into the icon's width. */
+.tb-search { position: relative; flex: 0 1 auto; width: 36px; height: 42px;
+  display: flex; align-items: center;
+  border-radius: 50%; border: 1px solid transparent; background: transparent;
+  transition: width 240ms cubic-bezier(.22, 0, .28, 1), border-radius 240ms cubic-bezier(.22, 0, .28, 1),
+    background 130ms cubic-bezier(.22, 0, .28, 1), border-color 130ms cubic-bezier(.22, 0, .28, 1); }
+.tb-search.open { width: 560px; max-width: 42vw; height: 42px;
+  border-radius: 21px; border-color: var(--line); background: var(--card); }
+.tb-search.open:focus-within { border-color: var(--muted); }
+/* The magnifier is a real button now: it opens the bar, and closes it
+   again when it is already open. Round, so it reads as a plain icon
+   button both collapsed and at the left end of the open pill. */
+.tb-search .search-toggle { border-radius: 50%; }
+.tb-search .search-toggle span { display: flex; }
+.tb-search .search-toggle svg { width: 18px; height: 18px; }
+.tb-search #searchInput { flex: 1 1 auto; min-width: 0; width: 0; padding: 0;
+  border: 0; border-radius: 0; outline: none; background: transparent;
+  color: var(--text); font-size: 15px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 160ms cubic-bezier(.22, 0, .28, 1) 60ms, padding 240ms cubic-bezier(.22, 0, .28, 1); }
+.tb-search.open #searchInput { width: auto; padding: 0 4px 0 2px; opacity: 1; pointer-events: auto; }
 .tb-search #searchInput::placeholder { color: var(--muted); opacity: 1; }
-.tb-search #searchInput:focus { border-color: var(--muted); }
-.tb-search-ico { position: absolute; left: 15px; top: 50%; transform: translateY(-50%);
-  color: var(--muted); display: flex; pointer-events: none; }
-.tb-search-ico svg { width: 18px; height: 18px; }
+/* The X only exists while the bar is open; it closes the bar (Esc does
+   the same). Hidden with width 0 so it takes no space when collapsed. */
+.tb-search .search-close { flex: 0 0 auto; width: 0; height: 28px; padding: 0; margin: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: transparent;
+  color: var(--muted); cursor: pointer; opacity: 0; pointer-events: none;
+  transition: opacity 160ms cubic-bezier(.22, 0, .28, 1) 60ms,
+    background 130ms cubic-bezier(.22, 0, .28, 1), color 130ms cubic-bezier(.22, 0, .28, 1); }
+.tb-search.open .search-close { width: 28px; margin-right: 3px; opacity: 1; pointer-events: auto; }
+.tb-search .search-close:hover { background: rgba(255,255,255,.10); color: var(--text); }
+html[data-theme="light"] .tb-search .search-close:hover { background: rgba(0,0,0,.06); color: var(--text); }
+.tb-search .search-close span { display: flex; }
+.tb-search .search-close svg { width: 14px; height: 14px; display: block; }
+.tb-search:not(.open) .suggest { display: none; }
 .tb-search .suggest { top: 48px; }
 /* Flexible drag space between the search pill and the avatar —
  * vertically centered like every other child, never stretched. */

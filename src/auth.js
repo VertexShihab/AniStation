@@ -1,12 +1,12 @@
-/* AniStation v0.4.6 — Auth screen (Route$Auth).
+/* AniStation v0.4.7 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — the REAL server flow, recovered from the
  *      APK (v0.4.3): the app asks AniStation's server to start the
  *      sign-in (POST /oauth/google/start), the server builds the
  *      Google sign-in page, and the browser hands the result back as
- *      a com.anistation.android:// link (deep link) or the user pastes
- *      that link here. NEVER a faked Google signed-in state — a bad
- *      or expired link fails with the server's own words.
+ *      a com.anistation.android:// link (deep link). NEVER a faked
+ *      Google signed-in state — a bad or expired link fails with the
+ *      server's own words.
  *   2. Create account — a REAL local account (DevProfile model: display
  *      name, username/handle, avatar, bio), stored on this device.
  *   3. Continue as guest — local profile, no account.
@@ -153,14 +153,15 @@
    * v0.4.5: that page NEVER opens the app by itself (fetched and
    * read — its only script unhides the link; no auto-navigation),
    * so the user MUST click "Open AniStation" there; the wait screen
-   * says so now. Chrome may ask once — "Always allow" is the fix,
-   * and it is Chrome's prompt, not the app's.
-   * The flow completes when that link reaches the app — either the OS
-   * hands it back (deep link, picked up by the status poll) or the
-   * user copies the link from the browser and pastes it below. Both
-   * paths call auth_google_exchange with the same link. A failed
-   * attempt is cleared server-side by the ticket expiring, so a retry
-   * always starts fresh — nothing is ever faked as signed in. */
+   * keeps only one tiny line saying so (v0.4.7). Chrome may ask
+   * once — "Always allow" is the fix, and it is Chrome's prompt,
+   * not the app's.
+   * The flow completes when that link reaches the app — the OS
+   * hands it back (deep link, picked up by the status poll) and it
+   * goes to auth_google_exchange. There is no paste fallback since
+   * v0.4.7 (user's words, 2026-12-02). A failed attempt is cleared
+   * server-side by the ticket expiring, so a retry always starts
+   * fresh — nothing is ever faked as signed in. */
   async function cancelGoogleFlow() {
     // v0.4.2: abort the Rust flow + clear the pending attempt, so a
     // retry can start (before this, a browser error left the flow
@@ -168,31 +169,8 @@
     try { await invoke("auth_google_cancel"); } catch { /* already idle */ }
   }
 
-  // Paste box (v0.4.6: static markup in index.html now, no longer
-  // built here): the user copies the "Open AniStation" link from the
-  // browser's Return page (right-click → Copy link address) and
-  // pastes it here when the OS did not hand the link back to the app
-  // itself. Accept logic is unchanged: auth_google_exchange takes a
-  // custom-scheme URL, an https return URL, or a bare state.ticket.
-  let googleStartUrl = "";
-  const googlePasteInput = $("authGooglePaste");
-  const googlePasteErr = $("authGooglePasteErr");
-  $("authGoogleComplete").onclick = async () => {
-    const link = googlePasteInput.value.trim();
-    if (!link) { googlePasteErr.textContent = "Paste the link from the browser first."; return; }
-    googlePasteErr.textContent = "";
-    $("authGoogleComplete").disabled = true;
-    await completeGoogleSignIn(link);
-    $("authGoogleComplete").disabled = false;
-  };
-  $("authGoogleReopen").onclick = async () => {
-    if (!googleStartUrl) return;
-    try { await invoke("open_url", { url: googleStartUrl }); }
-    catch { googlePasteErr.textContent = "Could not reopen the browser — copy the address from the earlier tab."; }
-  };
-
   async function completeGoogleSignIn(link) {
-    $("authGoogleMsg").textContent = "Finishing sign-in…";
+    $("authGoogleWaitTitle").textContent = "Finishing sign-in…";
     try {
       const res = await invoke("auth_google_exchange", { code: link });
       if (res.ok && res.profile) {
@@ -221,7 +199,7 @@
 
   $("authGoogle").onclick = async () => {
     showPanel("authGoogleWait");
-    $("authGoogleMsg").textContent = "Opening your browser…";
+    $("authGoogleWaitTitle").textContent = "Opening your browser…";
     let started;
     try {
       started = await invoke("auth_google_start");
@@ -229,10 +207,7 @@
       showGoogleFail("Could not start Google sign-in (" + (e || "no answer from the server") + "). Nothing was signed in — try again, or use a local account instead.");
       return;
     }
-    googleStartUrl = (started && started.url) || "";
-    googlePasteInput.value = "";
-    googlePasteErr.textContent = "";
-    $("authGoogleMsg").textContent = "On the \"Return to AniStation\" page, click \"Open AniStation\". If Chrome asks, tick \"Always allow\" once.";
+    $("authGoogleWaitTitle").textContent = "Waiting for Google sign-in in your browser…";
     googlePollStarted = Date.now();
     clearInterval(googlePoll);
     googlePoll = setInterval(async () => {

@@ -11,7 +11,8 @@ v0.4.5 pushed to GitHub + tagged (2026-12-02); Windows build run
 v0.4.6 pushed to GitHub + tagged (2026-12-02; commit c5eeb4c); Windows build run
 46905501396 in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46905501396).
 The v0.4.5 release and tag were KEPT this time (user did not order removal) —
-v0.4.6 is added alongside v0.4.5. No Drive/Muse-storage upload.**
+v0.4.6 is added alongside v0.4.5. No Drive/Muse-storage upload. v0.4.7 is local
+only so far — not pushed, tagged, or built (see "Status: v0.4.7" below).**
 
 ## Status: v0.4.6 — centered window, auth window buttons, clean wait screen, fullscreen hides top bars, in-app updates (2026-12-02)
 
@@ -63,6 +64,73 @@ in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/469
   `bufferAppendError` (resume seek on `loadedmetadata` trips WebKitGTK MSE;
   fresh episodes play fine); `/v2/anime/sources` no longer returns a `playback`
   object/playlist key — mimi master playlists are now plaintext HLS.
+
+## Status: v0.4.7 — minimal wait screen, AniFam-style fullscreen (2026-12-02)
+
+PC-test feedback round on top of v0.4.5 (5 screenshots), local only — not
+pushed, tagged, or built yet. The user asked "bujhecho ki korte hobe? anifam
+er moto ar ki" — do it like AniFam.
+
+- **Wait screen minimal (workstream A):** the instruction paragraph, the
+  "paste the return link" label + paste box, the "Complete sign-in" button
+  and the "Reopen browser page" button are DELETED outright. What remains:
+  spinner + status line ("Waiting for Google sign-in in your browser…") +
+  exactly one tiny line in the user's own words — `Login erpor tab theke
+  'Open AniStation' korte hobe.` — + Cancel (the only way out of the wait
+  screen). The deep-link auto-complete path is untouched: clicking "Open
+  AniStation" in the browser tab still completes sign-in automatically
+  (`auth_google_status` poll → `auth_google_exchange`). The auth main screen
+  is untouched except one stale clause trimmed by the coordinator: its note
+  no longer mentions pasting the return link (there is no paste box left
+  anywhere). Verified on the VM, dark + light; Cancel works.
+- **Fullscreen player exactly like AniFam (workstream B):** root cause of the
+  user's "fullscreen korteo jayni" — TWO compounding causes: (1) the maximize
+  button only called `toggleMaximize()` (plain OS window maximize — the
+  in-page titlebar is part of the document, so it stays); (2) the v0.4.6
+  titlebar-hide rule was idle-gated (`popup open AND (fs OR maximized) AND
+  idle`), so right after F the bar was still visible. Fix: in player mode
+  the F key AND the maximize button AND titlebar double-click all enter TRUE
+  fullscreen (`documentElement.requestFullscreen`) with the title bar hidden
+  IMMEDIATELY. In fullscreen: no title bar, no window controls; back button
+  + anime title + episode top-left while awake, bottom chrome while awake;
+  on idle (same 3s timer) ALL of it hides, back button and title included
+  (AniFam round-10 rule); mouse move / click wakes everything. Exiting (F /
+  Esc / on-screen button) restores the windowed player with the minimal bar
+  + header + chrome. Player-only scope unchanged: home/details maximize
+  keeps the title bar. Windowed player look unchanged. Verified on the VM
+  with real BLEACH ep2 playback (mimi sub): windowed, F awake, idle pure
+  video, mouse-move wake, exit, maximize-button fullscreen, Esc exit, home
+  maximized (bar stays). Screenshots `v047-player-fs-*.png`.
+- **Coordinator notes:** VM quirk — a stale second app instance shared the
+  test display once, so the first F screenshot caught its Home window on top;
+  F entry itself is proven by the fullscreen end-states. BLEACH ep1 on mimi
+  failed twice on the VM ("Playback error. Try another server.") — provider
+  flakiness, unrelated to this round; ep2 was used for verification. The
+  pre-existing resume-seek bug and the API shape change from v0.4.6 are still
+  open and were NOT touched in this round.
+- **Follow-up (same uncommitted v0.4.7 tree, 2026-12-02 evening):**
+  - Wait screen line fully in English — the user's call ("Sobai bangla
+    bujhbe na to"): the tiny line is now `After signing in, click 'Open
+    AniStation' in the browser tab.` (was Roman Bengali). One line in
+    `src/index.html:298`, text only; a sweep of the wait screen + auth main
+    screen + create-account form + `src/auth.js` strings found no other
+    Roman Bengali text. Verified on the VM, dark + light.
+  - Animated icon search, ported from AniFam round 7
+    (`~/workspace/anifam-tauri/src/renderer/`): the full search pill is
+    gone; a small search icon sits in the title bar (36px, same pitch as
+    the other title-bar buttons). Click → the bar expands with a 240ms
+    width animation and the input takes focus; X inside it or Esc
+    (two-stage: first hides suggestions, second closes) animates it back
+    to just the icon. Ctrl+K opens it from anywhere (new — AniStation had
+    no search shortcut). Suggestions, Enter search, recent searches
+    unchanged; hidden in player mode as before. One deliberate adaptation:
+    `flex: 0 1 auto` so the open bar shrinks below 560px at the 960px min
+    window. Coordinator fix: the ported `title="Search (Ctrl+K)"` /
+    `title="Close search (Esc)"` attributes were removed — native tooltips
+    are banned in this app since v0.4.5 (aria-label kept). Verified on the
+    VM: collapsed icon dark + light, mid-expansion, open with live
+    suggestions, Esc stages, suggestion → details, Enter → results,
+    player mode hides search. Screenshots `v047b-*.png`.
 
 ## Status: v0.4.5 — rename to "AniStation", Google login fixes, profile pic, minimal player bar, VLC keys, polish (2026-12-02)
 

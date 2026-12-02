@@ -1,4 +1,4 @@
-/* AniStation v0.4.6 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.4.7 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -147,24 +147,29 @@
   function hideError() { q("#playerError").classList.add("hidden"); }
 
   /* ---------- idle chrome ---------- */
-  /* Top-bar hide in fullscreen / maximized player (v0.4.6, Workstream E):
-   * in TRUE fullscreen (F / fullscreen button) AND in a MAXIMIZED window
-   * while the player popup is open, the app titlebar AND the player
-   * header row disappear — only the video + bottom chrome remain.
-   * Both bars follow the SAME idle timer as the bottom chrome: they
-   * hide when the wrap goes .idle and return on any mouse move (wake).
+  /* Top-bar hide in fullscreen / maximized player (v0.4.6, Workstream E,
+   * reworked v0.4.7, Workstream B): in TRUE fullscreen the app
+   * titlebar hides IMMEDIATELY on entry — NOT after the idle timer.
+   * The v0.4.6 rule (hide only once idle) was the user's v0.4.5 bug:
+   * he pressed F / maximize, looked at the still-awake player
+   * (0:02, chrome up) and the titlebar was still there —
+   * "fullscreen korteo jayni". (Fullscreen only removes the OS
+   * chrome; the in-page titlebar is part of the fullscreen element,
+   * so it stays until we hide it.) A MAXIMIZED-but-not-fullscreen
+   * player window keeps the old idle-gated hide: the bar stays while
+   * the chrome is awake and hides with it after 3s idle.
    * The titlebar lives OUTSIDE #playerWrap, so its hide is a body
    * class (player-top-hidden) that player.css turns into
    * `#titlebar { display: none }` + `.player-popup { top: 0 }`; the
    * .p-top header is a .p-chrome inside the wrap, so the existing
-   * `#playerWrap.idle .p-chrome` rule already hides it. The class is
-   * derived, never set directly: player open AND (fullscreen OR
-   * maximized) AND idle. A windowed, non-maximized player never
-   * hides (shot-6 look untouched); home / details never hide —
-   * syncTopBars only ever hides while the popup is open. */
+   * `#playerWrap.idle .p-chrome` rule already hides it on idle.
+   * The class is derived, never set directly. A windowed,
+   * non-maximized player never hides (shot-6 look untouched); home /
+   * details never hide — syncTopBars only ever hides while the popup
+   * is open. */
   let winMaximized = false;
   function syncTopBars() {
-    const hide = isPopupOpen() && (fsOn || winMaximized) && wrap.classList.contains("idle");
+    const hide = isPopupOpen() && (fsOn || (winMaximized && wrap.classList.contains("idle")));
     document.body.classList.toggle("player-top-hidden", hide);
   }
   async function syncMaximized() {
@@ -754,12 +759,16 @@
   }
   function toggleFullscreen() {
     // TRUE fullscreen (v0.3.1, v0.4.5): the fullscreen element is the
-    // WHOLE DOCUMENT, not just the player wrap. v0.4.6 (Workstream E):
-    // in fullscreen the minimal main titlebar + the player header row
-    // BOTH hide on idle (syncTopBars, same timer as the bottom chrome)
-    // and return on mouse move — the bar is only guaranteed visible
-    // while the player is windowed. F again (or Esc, or the button)
-    // returns to the previous state.
+    // WHOLE DOCUMENT, not just the player wrap. v0.4.7 (Workstream B):
+    // the minimal main titlebar hides IMMEDIATELY on entry
+    // (syncTopBars: fsOn alone hides it — the v0.4.6 idle-gated hide
+    // was the user's bug, the bar stayed visible while the chrome
+    // was awake); the player header row (.p-top) hides on idle with
+    // the bottom chrome and returns on mouse move. The maximize
+    // window button routes here too (app.js, player mode only), so
+    // F, the button and the on-screen fullscreen button all take
+    // this same path. F again (or Esc, or the button) returns to
+    // the previous state.
     // Branches on our own fsOn flag, NOT document.fullscreenElement
     // (see above). Note: in this WebKitGTK the browser exits fullscreen
     // on F by itself, so this exit branch mainly serves the button.
@@ -775,7 +784,7 @@
       try { p = document.documentElement.requestFullscreen?.(); } catch { p = null; }
       if (p && typeof p.catch === "function") {
         fsOn = true;
-        p.catch(() => { fsOn = false; paintFullscreen(); applyAspect(); });
+        p.catch(() => { fsOn = false; paintFullscreen(); applyAspect(); syncTopBars(); });
       } else if (p) {
         fsOn = true; // no promise to watch; fullscreenchange is the sync
       } else {
@@ -1429,7 +1438,8 @@
 
   /* ---------- public API ---------- */
   window.Player = {
-    open, stop, prefetch, cycleAspect, toggleSubDub,
+    open, stop, prefetch, cycleAspect, toggleSubDub, toggleFullscreen,
+    isFullscreen: () => fsOn,
     openPopup, closePopup, isPopupOpen,
     stopIfPlaying() {
       // Mini-player keeps playing while browsing — only stop popup playback.

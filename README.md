@@ -12,6 +12,8 @@ same position; time-to-first-frame 5.2 s with the details-page prefetch,
 8.4 s without it. The downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 (v0.2.0) — see `screenshots/` and `BUILD.md`.
 
+**v0.4.7 (2026-12-02, local only — not built yet):** Google login wait screen is now minimal — the instruction paragraph, the paste-box fallback and the Complete/Reopen buttons are deleted; only the spinner, one waiting line, the tiny line (now fully English: "After signing in, click 'Open AniStation' in the browser tab.") and Cancel remain (deep-link auto-complete untouched). Fullscreen player now works exactly like AniFam: F and the maximize button both enter TRUE fullscreen with the title bar hidden immediately (the v0.4.6 idle-gated hide and the plain window maximize were the bug — "fullscreen korteo jayni"); in fullscreen the back button + title + episode show top-left while awake and everything hides on idle; home/details maximize keeps the title bar. Search is now AniFam's animated icon search: a small icon in the title bar expands into the search bar on click (Ctrl+K too) and animates shut on X/Esc. See `BUILD.md` ("Status: v0.4.7") and `screenshots/v047-*.png` + `v047b-*.png`.
+
 **v0.4.6 (2026-12-02, local only — not built yet):** window opens centered;
 auth + wait screens gain min/max/close buttons (no full title bar); wait screen
 redesigned (three redundant paragraphs deleted); fullscreen player hides the

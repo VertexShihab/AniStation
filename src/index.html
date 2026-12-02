@@ -29,9 +29,10 @@
   <button id="backBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Back"><span data-ico="chevronLeft"></span></button>
   <button id="fwdBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Forward"><span data-ico="chevronRight"></span></button>
   <button id="refreshBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Refresh"><span data-ico="refresh"></span></button>
-  <div class="tb-search side-search">
-    <span class="tb-search-ico" data-ico="search"></span>
+  <div class="tb-search side-search" id="searchForm">
+    <button id="searchToggle" class="tb-btn search-toggle" data-tauri-drag-region="false" type="button" aria-label="Search"><span data-ico="search"></span></button>
     <input id="searchInput" type="text" placeholder="Search anime..." autocomplete="off" aria-label="Search anime" data-tauri-drag-region="false">
+    <button id="searchClose" class="search-close" data-tauri-drag-region="false" type="button" aria-label="Close search"><span data-ico="x"></span></button>
     <div id="suggestBox" class="suggest hidden" data-tauri-drag-region="false"></div>
   </div>
   <div class="tb-spacer"></div>
@@ -66,7 +67,7 @@
     </div>
     <div class="side-foot">
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation v0.4.6</div>
+      <div class="side-version">AniStation v0.4.7</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -274,7 +275,7 @@
       <button id="authGoogle" class="btn pill white block auth-btn"><span class="g-mark" data-ico="google"></span> Sign in with Google</button>
       <button id="authCreate" class="btn pill block auth-btn">Create account</button>
       <button id="authGuest" class="link-btn auth-guest">Continue as guest</button>
-      <p class="muted small auth-note">Accounts are stored on this device. Google sign-in opens your browser and finishes through AniStation's server — sign in there, then come back here (the app opens on its own, or paste the return link if it doesn't). If it can't complete, your local account is ready instead.</p>
+      <p class="muted small auth-note">Accounts are stored on this device. Google sign-in opens your browser and finishes through AniStation's server — sign in there, then come back here (the app opens on its own). If it can't complete, your local account is ready instead.</p>
     </div>
     <div id="authCreateForm" class="hidden">
       <label class="field"><span>Display name</span><input id="acName" placeholder="e.g. Shihab"></label>
@@ -286,21 +287,15 @@
       <button class="link-btn auth-guest" id="acBack"><span data-ico="chevronLeft"></span> Back</button>
       <p id="acMsg" class="muted small"></p>
     </div>
-    <!-- Google sign-in wait (v0.4.6, workstream C): minimal — spinner,
-         one waiting line, one short instruction, the paste-box
-         fallback, three buttons. The three redundant paragraphs
-         (incl. the "Google error page" one) are deleted outright. -->
+    <!-- Google sign-in wait (v0.4.7, workstream A): minimal — spinner,
+         one waiting line, one tiny line, Cancel. The instruction
+         paragraph, the paste-box fallback and the Complete / Reopen
+         buttons are deleted outright (user's words, 2026-12-02). The
+         deep-link auto-complete path is untouched. -->
     <div id="authGoogleWait" class="hidden">
       <div class="spinner" style="margin: 10px auto;"></div>
-      <p class="wait-title">Waiting for Google sign-in in your browser…</p>
-      <p id="authGoogleMsg" class="muted small wait-hint">On the "Return to AniStation" page, click "Open AniStation". If Chrome asks, tick "Always allow" once.</p>
-      <label class="wait-fallback" for="authGooglePaste">If the app doesn't open, paste the return link here:</label>
-      <input id="authGooglePaste" type="text" placeholder="com.anistation.android://oauth/google#…" autocomplete="off" spellcheck="false" data-tauri-drag-region="false">
-      <p id="authGooglePasteErr" class="muted small wait-err"></p>
-      <div class="wait-row">
-        <button class="btn pill white block" id="authGoogleComplete" data-tauri-drag-region="false">Complete sign-in</button>
-        <button class="btn pill block" id="authGoogleReopen" data-tauri-drag-region="false">Reopen browser page</button>
-      </div>
+      <p class="wait-title" id="authGoogleWaitTitle">Waiting for Google sign-in in your browser…</p>
+      <p class="muted small wait-hint">After signing in, click 'Open AniStation' in the browser tab.</p>
       <button class="btn pill block" id="authGoogleCancel">Cancel</button>
     </div>
     <div id="authGoogleFail" class="hidden">

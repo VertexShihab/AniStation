@@ -1,4 +1,4 @@
-/* AniStation v0.4.6 — player styles ONLY.
+/* AniStation v0.4.7 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
  * Chrome (top/bottom bars) is FULLY TRANSPARENT (v0.4.5 follow-up 2):
@@ -32,6 +32,10 @@
 /* --- idle auto-hide --- */
 #playerWrap.idle { cursor: none; }
 #playerWrap.idle .p-chrome { opacity: 0; pointer-events: none; }
+/* v0.4.7 (Workstream B): idle in fullscreen hides ALL chrome — the
+ * Skip Intro/Outro button floats outside the bars, so it hides here
+ * too (AniFam round-10 rule: idle = pure video). */
+#playerWrap.idle #skipBox { opacity: 0; pointer-events: none; }
 #playerWrap.idle .p-sheet, #playerWrap.idle .p-sheet-backdrop, #playerWrap.idle .p-sheet-pop { opacity: 0; pointer-events: none; }
 
 /* --- chrome: fully transparent top + bottom bars (v0.4.5
@@ -97,7 +101,7 @@
 .p-vol { width: 80px; accent-color: #fff; filter: drop-shadow(0 1px 3px rgba(0,0,0,.85)); }
 
 /* --- skip intro / outro --- */
-#skipBox { position: absolute; right: 16px; bottom: 92px; z-index: 7; }
+#skipBox { position: absolute; right: 16px; bottom: 92px; z-index: 7; transition: opacity .25s; }
 #skipBtn { background: rgba(255,255,255,.94); color: #111; border: none; padding: 9px 16px;
   border-radius: 8px; font-weight: 700; font-size: 14px; cursor: pointer; }
 
@@ -218,16 +222,17 @@
  * unchanged below it. --- */
 body.player-mode .player-popup { top: 48px; }
 /* --- fullscreen / maximized player hides ALL top bars (v0.4.6,
- * Workstream E) ---
+ * Workstream E; v0.4.7, Workstream B: fullscreen hides at once) ---
  * The body class is set by syncTopBars() in player.js: player open
- * AND (true fullscreen OR window maximized) AND idle (the same idle
- * timer as the bottom chrome — mouse move wakes everything again).
+ * AND (true fullscreen — hidden IMMEDIATELY on entry, no idle wait —
+ * OR window maximized AND idle, the same idle timer as the bottom
+ * chrome; mouse move wakes everything again).
  * #titlebar lives outside #playerWrap, so it is hidden here —
  * display:none pulls it out of the flex shell and the fixed popup
  * expands into the freed 48px. The player header row (.p-top) is a
  * .p-chrome inside the wrap, so the existing
- * `#playerWrap.idle .p-chrome` rule already hides it; no extra rule
- * is needed. A windowed, non-maximized player never gets the class
+ * `#playerWrap.idle .p-chrome` rule already hides it on idle; no extra
+ * rule is needed. A windowed, non-maximized player never gets the class
  * (shot-6 look untouched); non-player screens never get it either
  * (syncTopBars only hides while the popup is open). */
 body.player-mode.player-top-hidden #titlebar { display: none; }

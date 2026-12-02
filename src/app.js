@@ -8,7 +8,7 @@ const invoke = window.__TAURI__.core.invoke;
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-["splash","shell","brand","searchInput","suggestBox","offlineChip","appbarTitle",
+["splash","shell","brand","searchForm","searchToggle","searchClose","searchInput","suggestBox","offlineChip","appbarTitle",
  "titlebar","menuBtn","backBtn","fwdBtn","refreshBtn","tbAvatarBtn","tbAvatar",
  "sidePlaylists","sidePlRows","sideSettingsBtn","winMin","winMax","winClose",
  "playerPopup","playerPopupCard","sheetOverlay","sheetBox",
@@ -330,6 +330,19 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
     e.preventDefault(); location.reload(); // refresh lives on Ctrl+R now
   }
+  // Ctrl/Cmd+K opens the search from anywhere, the way every other app
+  // does it (AniFam animated icon search). Escape first dismisses the
+  // suggestions, then closes the bar. The preventDefault matters: a
+  // text input clears itself natively on Esc, which would eat the
+  // query the bar is supposed to keep.
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openSearch();
+  } else if (e.key === "Escape" && document.activeElement === els.searchInput) {
+    e.preventDefault();
+    if (!els.suggestBox.classList.contains("hidden")) els.suggestBox.classList.add("hidden");
+    else closeSearch();
+  }
 });
 
 /* Frameless window controls (v0.3.0): real Tauri window APIs. */
@@ -347,6 +360,18 @@ async function syncWinMax() {
 }
 els.winMin.onclick = async () => { try { await currentWindow()?.minimize(); } catch { /* no window api */ } };
 els.winMax.onclick = async () => {
+  // Player mode (v0.4.7, Workstream B): the maximize button enters
+  // TRUE fullscreen, exactly like F — a plain window maximize leaves
+  // the in-page titlebar visible (the user's v0.4.5 bug: "fullscreen
+  // korteo jayni"). The button is hidden while fullscreen (no
+  // titlebar), so this path only ever ENTERS fullscreen; exiting is
+  // F / Esc / the on-screen fullscreen button. Outside the player
+  // it stays a plain window maximize.
+  if (document.body.classList.contains("player-mode")
+      && window.Player && typeof window.Player.toggleFullscreen === "function") {
+    window.Player.toggleFullscreen();
+    return;
+  }
   const w = currentWindow();
   if (!w) return;
   try {
@@ -398,6 +423,15 @@ window.addEventListener("pointercancel", clearBarPress);
  * excluded, same as the drag handler above. */
 els.titlebar.addEventListener("dblclick", async (e) => {
   if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
+  // Player mode (v0.4.7, coordinator): same as the maximize button —
+  // double-click enters TRUE fullscreen, not a plain window maximize
+  // (which leaves the in-page titlebar visible — the same bug class
+  // as the button). Outside the player it stays a plain maximize.
+  if (document.body.classList.contains("player-mode")
+      && window.Player && typeof window.Player.toggleFullscreen === "function") {
+    window.Player.toggleFullscreen();
+    return;
+  }
   const w = currentWindow();
   if (!w) return;
   try { await w.toggleMaximize(); await syncWinMax(); } catch { /* no window api */ }
@@ -670,6 +704,38 @@ async function renderHomeFeed() {
 }
 
 /* ---------------- search ---------------- */
+// Animated icon search (AniFam round 7, ported): the search is an
+// icon until opened — the bar expands from the magnifier with a width
+// transition and collapses back the same way. Esc, the X, and clicking
+// the magnifier again all close it; the query is kept, so reopening
+// restores what was typed.
+function openSearch() {
+  if (els.searchForm.classList.contains("open")) {
+    // Already open, but the input may have lost focus (e.g. after
+    // clicking a suggestion, which blurs it) — Ctrl+K must still land
+    // the cursor there, or the shortcut silently does nothing. AniFam
+    // returns here without focusing; refocusing costs nothing and
+    // keeps the shortcut reliable.
+    els.searchInput.focus();
+    els.searchInput.select();
+    return;
+  }
+  els.searchForm.classList.add("open");
+  els.searchInput.focus();
+  els.searchInput.select();
+}
+function closeSearch() {
+  if (!els.searchForm.classList.contains("open")) return;
+  els.searchForm.classList.remove("open");
+  els.suggestBox.classList.add("hidden");
+  els.searchInput.blur();
+}
+els.searchToggle.addEventListener("click", () => {
+  if (els.searchForm.classList.contains("open")) closeSearch();
+  else openSearch();
+});
+els.searchClose.addEventListener("click", closeSearch);
+
 let suggestTimer = 0;
 let searchState = { query: "", page: 1, hasNext: false, filters: {} };
 let recentSearches = store.get("as_recent_searches", []);
@@ -705,11 +771,18 @@ els.searchInput.addEventListener("input", () => {
   suggestTimer = setTimeout(async () => {
     try {
       const items = await invoke("api_suggestions", { query: q });
+      // The fetch is debounced: by the time it lands the bar may have
+      // been closed. Never re-show the dropdown over a closed bar — it
+      // would render as a narrow strip the width of the collapsed icon.
+      if (!els.searchForm.classList.contains("open")) {
+        els.suggestBox.classList.add("hidden");
+        return;
+      }
       els.suggestBox.innerHTML = "";
       (items || []).slice(0, 6).forEach((s) => {
         const d = document.createElement("div");
         d.className = "suggest-item";
-        d.innerHTML = `<img src="${esc(imgUrl(s.thumbnailImage || ""))}" data-raw="${esc(s.thumbnailImage || "")}" alt=""><span>${esc((s.title && (s.title.userPreferred || s.title.romaji || s.title.english)) || s.id)}</span>`;
+        d.innerHTML = `<img src="${esc(imgUrl(s.thumbnailImage || ""))}" data-raw="${esc(s.thumbnailImage || "")}" alt=""><span>${esc((typeof s.title === "string" ? s.title : (s.title && (s.title.userPreferred || s.title.romaji || s.title.english))) || s.id)}</span>`;
         d.onclick = () => {
           els.suggestBox.classList.add("hidden");
           els.searchInput.value = "";
@@ -729,7 +802,10 @@ els.searchInput.addEventListener("keydown", (e) => {
     els.suggestBox.classList.add("hidden");
     doSearch(els.searchInput.value.trim(), 1);
   }
-  if (e.key === "Escape") els.suggestBox.classList.add("hidden");
+  // Esc lives on the document keydown handler above (two-stage: first
+  // dismisses the suggestions, then closes the bar) — handling it
+  // here too would hide the dropdown before that handler runs and
+  // skip straight to closing the bar on the first press.
 });
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".side-search")) els.suggestBox.classList.add("hidden");
