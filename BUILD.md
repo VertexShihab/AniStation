@@ -9,10 +9,13 @@ build run 46850920742, https://github.com/VertexShihab/AniStation-Desktop/action
 v0.4.5 pushed to GitHub + tagged (2026-12-02); Windows build run
 46880008067 SUCCEEDED and release v0.4.5 published (https://github.com/VertexShihab/AniStation-Desktop/releases/tag/v0.4.5).
 v0.4.6 pushed to GitHub + tagged (2026-12-02; commit c5eeb4c); Windows build run
-46905501396 in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46905501396).
+46905501396 SUCCEEDED and release v0.4.6 published (https://github.com/VertexShihab/AniStation-Desktop/releases/tag/v0.4.6).
 The v0.4.5 release and tag were KEPT this time (user did not order removal) —
-v0.4.6 is added alongside v0.4.5. No Drive/Muse-storage upload. v0.4.7 is local
-only so far — not pushed, tagged, or built (see "Status: v0.4.7" below).**
+v0.4.6 is added alongside v0.4.5. No Drive/Muse-storage upload. v0.4.7 pushed to
+GitHub + tagged (2026-12-02; commit 2888a3b); Windows build run 46926049904 in
+progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46926049904).
+The v0.4.5 and v0.4.6 releases and tags were KEPT (user did not order removal) —
+v0.4.7 is added alongside them. No Drive/Muse-storage upload.**
 
 ## Status: v0.4.6 — centered window, auth window buttons, clean wait screen, fullscreen hides top bars, in-app updates (2026-12-02)
 
@@ -67,9 +70,10 @@ in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/469
 
 ## Status: v0.4.7 — minimal wait screen, AniFam-style fullscreen (2026-12-02)
 
-PC-test feedback round on top of v0.4.5 (5 screenshots), local only — not
-pushed, tagged, or built yet. The user asked "bujhecho ki korte hobe? anifam
-er moto ar ki" — do it like AniFam.
+PC-test feedback round on top of v0.4.5 (5 screenshots). Pushed + tagged
+2026-12-02 (commit 2888a3b, tag v0.4.7); Windows build run 46926049904 in
+progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46926049904).
+The user asked "bujhecho ki korte hobe? anifam er moto ar ki" — do it like AniFam.
 
 - **Wait screen minimal (workstream A):** the instruction paragraph, the
   "paste the return link" label + paste box, the "Complete sign-in" button
