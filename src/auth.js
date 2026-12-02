@@ -1,15 +1,18 @@
-/* AniStation Desktop v0.4.0 — Auth screen (Route$Auth).
+/* AniStation Desktop v0.4.4 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
- *   1. Sign in with Google — system browser + PKCE via the web client ID
- *      found in the APK. The code exchange needs the client secret, which
- *      lives on the app's server — so it will almost certainly fail, and
- *      when it does the UI says so honestly and falls back to a local
- *      account. NEVER a faked Google signed-in state.
+ *   1. Sign in with Google — the REAL server flow, recovered from the
+ *      APK (v0.4.3): the app asks AniStation's server to start the
+ *      sign-in (POST /oauth/google/start), the server builds the
+ *      Google sign-in page, and the browser hands the result back as
+ *      a com.anistation.android:// link (deep link) or the user pastes
+ *      that link here. NEVER a faked Google signed-in state — a bad
+ *      or expired link fails with the server's own words.
  *   2. Create account — a REAL local account (DevProfile model: display
  *      name, username/handle, avatar, bio), stored on this device.
  *   3. Continue as guest — local profile, no account.
- * The local account is the real account in v0.2; cloud backup/sync need
- * the app's server account endpoints, which were not recoverable. */
+ * The local account is the real account when Google is unavailable;
+ * cloud backup/sync need the app's server account endpoints, which
+ * were not recoverable. */
 (function () {
   const screen = $("authScreen");
   const panels = ["authMain", "authCreateForm", "authGoogleWait", "authGoogleFail"];
@@ -114,23 +117,124 @@
     toast(`Welcome, ${name}!`);
   };
 
-  /* ---------- Sign in with Google (browser + PKCE) ---------- */
+  /* ---------- Sign in with Google (server browser flow, v0.4.3) ----------
+   * The real app's flow, recovered from the APK and proven live: the
+   * app asks AniStation's server to start the sign-in, the server
+   * builds the Google sign-in page (its own registered redirect URI,
+   * so Google shows the normal sign-in page), and after sign-in the
+   * browser lands on the server's "Return to AniStation" page with an
+   * "Open AniStation" link (com.anistation.android://oauth/google#…).
+   * The flow completes when that link reaches the app — either the OS
+   * hands it back (deep link, picked up by the status poll) or the
+   * user copies the link from the browser and pastes it below. Both
+   * paths call auth_google_exchange with the same link. A failed
+   * attempt is cleared server-side by the ticket expiring, so a retry
+   * always starts fresh — nothing is ever faked as signed in. */
   async function cancelGoogleFlow() {
-    // v0.4.2: abort the Rust listener + clear the pending flow, so a
+    // v0.4.2: abort the Rust flow + clear the pending attempt, so a
     // retry can start (before this, a browser error left the flow
     // "already in progress" forever and retry was a dead end).
     try { await invoke("auth_google_cancel"); } catch { /* already idle */ }
   }
+
+  // Paste box (built here — index.html has no slot for it): the user
+  // copies the "Open AniStation" link from the browser's Return page
+  // (right-click → Copy link address) and pastes it here when the OS
+  // did not hand the link back to the app itself.
+  let googlePasteBox = null;
+  let googleStartUrl = "";
+  function ensureGooglePasteBox() {
+    if (googlePasteBox) return googlePasteBox;
+    const wait = $("authGoogleWait");
+    const box = document.createElement("div");
+    box.style.cssText = "margin: 12px 0; text-align: left;";
+    box.innerHTML =
+      '<p class="muted small" style="margin: 0 0 6px;">Back in the browser, after signing in, the page says "Return to AniStation". If the app did not open by itself, right-click its "Open AniStation" link, copy it, and paste it here:</p>';
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "com.anistation.android://oauth/google#…";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("data-tauri-drag-region", "false");
+    input.style.cssText = "width: 100%; box-sizing: border-box;";
+    const row = document.createElement("div");
+    row.style.cssText = "display: flex; gap: 8px; margin-top: 8px;";
+    const completeBtn = document.createElement("button");
+    completeBtn.className = "btn pill white block";
+    completeBtn.textContent = "Complete sign-in";
+    completeBtn.setAttribute("data-tauri-drag-region", "false");
+    const reopenBtn = document.createElement("button");
+    reopenBtn.className = "btn pill block";
+    reopenBtn.textContent = "Reopen browser page";
+    reopenBtn.setAttribute("data-tauri-drag-region", "false");
+    row.appendChild(completeBtn);
+    row.appendChild(reopenBtn);
+    box.appendChild(input);
+    box.appendChild(row);
+    const err = document.createElement("p");
+    err.className = "muted small";
+    err.style.cssText = "margin: 8px 0 0; min-height: 1em;";
+    box.appendChild(err);
+    // Insert above the Cancel button.
+    wait.insertBefore(box, $("authGoogleCancel"));
+    completeBtn.onclick = async () => {
+      const link = input.value.trim();
+      if (!link) { err.textContent = "Paste the link from the browser first."; return; }
+      err.textContent = "";
+      completeBtn.disabled = true;
+      await completeGoogleSignIn(link);
+      completeBtn.disabled = false;
+    };
+    reopenBtn.onclick = async () => {
+      if (!googleStartUrl) return;
+      try { await invoke("open_url", { url: googleStartUrl }); }
+      catch { err.textContent = "Could not reopen the browser — copy the address from the earlier tab."; }
+    };
+    googlePasteBox = { box, input, err };
+    return googlePasteBox;
+  }
+
+  async function completeGoogleSignIn(link) {
+    $("authGoogleMsg").textContent = "Finishing sign-in…";
+    try {
+      const res = await invoke("auth_google_exchange", { code: link });
+      if (res.ok && res.profile) {
+        const p = res.profile;
+        const handle = "@" + (p.username || (p.email || "user").split("@")[0]);
+        settings.account = { type: "google", createdAt: Date.now(),
+          google: { email: p.email || "", name: p.name || "", picture: p.picture || "",
+            username: p.username || "", accessToken: res.accessToken || "",
+            refreshToken: res.refreshToken || "", userId: res.userId || "" } };
+        settings.profile = { name: p.name || p.email || "Google user", handle, avatar: p.picture || "", bio: "" };
+        saveSettings();
+        enterApp();
+        toast(`Signed in with Google as ${p.name || p.email}`);
+      } else {
+        // The attempt is spent (the server rejects a used/expired
+        // ticket), so the user starts fresh — never a half-signed-in state.
+        showGoogleFail(
+          "Google sign-in could not be completed: " +
+          (res.error || "AniStation's server refused the request.") +
+          " Nothing was signed in. Start Google sign-in again for a fresh link, or use a local account instead.");
+      }
+    } catch (e) {
+      showGoogleFail("Google sign-in could not be completed. Nothing was signed in — use a local account instead.");
+    }
+  }
+
   $("authGoogle").onclick = async () => {
     showPanel("authGoogleWait");
     $("authGoogleMsg").textContent = "Opening your browser…";
+    let started;
     try {
-      await invoke("auth_google_start");
+      started = await invoke("auth_google_start");
     } catch (e) {
-      showGoogleFail("Could not start Google sign-in. Try again.");
+      showGoogleFail("Could not start Google sign-in (" + (e || "no answer from the server") + "). Nothing was signed in — try again, or use a local account instead.");
       return;
     }
-    $("authGoogleMsg").textContent = "A browser window opened — sign in with Google there, then come back here.";
+    googleStartUrl = (started && started.url) || "";
+    ensureGooglePasteBox();
+    $("authGoogleMsg").textContent = "A browser window opened — sign in with Google there, then come back here. If the app does not open by itself, paste the \"Open AniStation\" link from the browser below.";
     googlePollStarted = Date.now();
     clearInterval(googlePoll);
     googlePoll = setInterval(async () => {
@@ -144,33 +248,9 @@
       try { st = await invoke("auth_google_status"); }
       catch { return; }
       if (st.status === "code" && st.code) {
+        // The OS handed the callback link back (deep link).
         clearInterval(googlePoll);
-        $("authGoogleMsg").textContent = "Got the sign-in code — finishing…";
-        try {
-          const res = await invoke("auth_google_exchange", { code: st.code });
-          if (res.ok && res.profile) {
-            const p = res.profile;
-            const handle = "@" + (p.email || "user").split("@")[0];
-            settings.account = { type: "google", createdAt: Date.now(),
-              google: { email: p.email || "", name: p.name || "", picture: p.picture || "", accessToken: res.accessToken || "" } };
-            settings.profile = { name: p.name || p.email || "Google user", handle, avatar: p.picture || "", bio: "" };
-            saveSettings();
-            enterApp();
-            toast(`Signed in with Google as ${p.name || p.email}`);
-          } else {
-            showGoogleFail(
-              "Google sign-in could not be completed on this desktop app: " +
-              (res.error || "the sign-in server refused the request.") +
-              " Google does not accept this app's sign-in address, and the sign-in secret lives on AniStation's server — so desktop Google sign-in can't finish. " +
-              "Nothing was signed in. Your local account is the real way in.");
-          }
-        } catch (e) {
-          showGoogleFail("Google sign-in could not be completed. Nothing was signed in — use a local account instead.");
-        }
-      } else if (st.status === "error") {
-        clearInterval(googlePoll);
-        await cancelGoogleFlow();
-        showGoogleFail("Google sign-in failed in the browser (" + (st.error || "no details") + "). Nothing was signed in — use a local account instead.");
+        await completeGoogleSignIn(st.code);
       }
     }, 1500);
   };
@@ -192,6 +272,19 @@
     // app.js hides the splash at ~500ms; show Auth right after.
     setTimeout(() => {
       if (!settings.account) showAuth(false);
+      // Deep-link launch: the OS started this instance with the
+      // browser callback link (com.anistation.android://oauth/google#…).
+      // If so, run the completion straight away.
+      (async () => {
+        try {
+          const st = await invoke("auth_google_status");
+          if (st.status === "code" && st.code) {
+            showPanel("authGoogleWait");
+            ensureGooglePasteBox();
+            await completeGoogleSignIn(st.code);
+          }
+        } catch { /* no deep link — normal boot */ }
+      })();
     }, 550);
   }
 })();

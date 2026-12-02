@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.2 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation Desktop v0.4.4 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -732,7 +732,7 @@
     if (currentProvider) loadFromServer(currentProvider, g);
     else tryServersInOrder(g);
   };
-  q("#btnDl").onclick = () => downloadCurrent();
+  q("#btnDl").onclick = () => openDownloadSheet();
   // Back: pointerdown answers on the FIRST press (AniFam lesson — a click
   // can be swallowed while the chrome is waking or the stream is loading).
   const backBtn = q("#btnBack");
@@ -832,6 +832,14 @@
   /* keyboard */
   document.addEventListener("keydown", (e) => {
     if (!ctx || wrap.closest(".hidden")) return;
+    // While the generic sheet is open (e.g. the player Download sheet),
+    // player keys stay out of the way: Space/K must not pause behind it
+    // and Escape must close the sheet, NOT exit the player (goBack).
+    const sheetOv = document.getElementById("sheetOverlay");
+    if (sheetOv && !sheetOv.classList.contains("hidden")) {
+      if (e.key === "Escape") { e.preventDefault(); window.closeSheet(); }
+      return;
+    }
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.code) {
@@ -979,7 +987,7 @@
     body.querySelectorAll("[data-pop]").forEach((b) => b.onclick = (e) => {
       e.stopPropagation();
       const kind = b.dataset.pop;
-      if (kind === "download") { closeSheet(); downloadCurrent(); return; }
+      if (kind === "download") { closeSheet(); openDownloadSheet(); return; }
       if (popKind === kind) { closePop(); return; }
       openPop(kind, b);
     });
@@ -1072,18 +1080,113 @@
   }
 
   /* ---------- downloads ---------- */
-  async function downloadCurrent() {
+  /* ROOT CAUSE (v0.4.3, round-7): the player download button was NOT
+   * dead in the DOM sense — its handler fired — but it called
+   * downloadCurrent() directly, which queues the episode via dl_start
+   * and shows only a small toast. No popup/options ever appeared, so
+   * the user (rightly) reported "click dile download pop up ba option
+   * asteche na". The button and the settings Download row now open a
+   * real Download sheet instead — Server / Audio / Subtitle / Quality /
+   * Location, same rows as the Download All sheet in details.js, but
+   * for this one episode (no episode range). It reuses the generic
+   * sheet (window.openSheet, z-index 280 — above the player popup's
+   * 120, so it renders on top of the player). The click-to-fullscreen
+   * handler lives on the <video> element only, so sheet clicks never
+   * reach it. downloadCurrent() keeps working as the queue step and
+   * now takes the sheet's choices as opts. */
+  async function downloadCurrent(opts = {}) {
     if (!ctx) return;
     try {
       await invoke("dl_start", {
         anilistId: ctx.details.anilistId, malId: ctx.details.malId || 0,
-        episode: ctx.episode, type: ctx.type, provider: currentProvider || "shiro",
+        episode: ctx.episode, type: opts.audio || ctx.type,
+        provider: opts.provider || currentProvider || "shiro",
         title: titleOf(ctx.details), cover: coverOf(ctx.details),
+        quality: opts.quality, subtitleLang: opts.subtitleLang ?? null,
       });
       toast(`Download queued: Ep ${ctx.episode} — see Downloads`);
     } catch (e) {
       toast("Download failed to start");
     }
+  }
+  async function openDownloadSheet() {
+    if (!ctx || ctx.offline) return;
+    const box = window.openSheet();
+    const ep = ctx.episode;
+    let provider = currentProvider || "auto";
+    let audio = ctx.type;
+    const curSub = subIndex >= 0 ? (subTracks[subIndex]?.label || subTracks[subIndex]?.lang || "") : "";
+    let subtitle = /jpn|japanese/i.test(curSub) ? "Japanese" : "English";
+    let quality = "1080p";
+    if (hls?.levels?.length && hls.nextLevel >= 0) {
+      const h = hls.levels[hls.nextLevel]?.height;
+      if (h) quality = ["1080p", "720p", "360p"].includes(h + "p") ? h + "p" : "1080p";
+    }
+    let location = "internal";
+    let dirPath = "";
+    try { dirPath = (await invoke("get_download_dir")).dir || ""; } catch { /* show blank */ }
+    box.innerHTML = `<div class="sheet-head"><div class="sheet-title">Download episode</div>
+      <button class="sheet-x" id="dlClose" aria-label="Close">${ICO.x}</button></div>
+      <div class="sheet-anime"><img src="${esc(imgUrl(coverOf(ctx.details)))}" data-raw="${esc(coverOf(ctx.details))}" alt="">
+      <div><div class="sheet-anime-title">${esc(titleOf(ctx.details))}</div>
+      <div class="sheet-sub">Episode ${ep} · ${audio === "dub" ? "Dubbed" : "Subtitled"}</div></div></div>
+      <div class="sheet-row"><span class="sheet-label">Server</span><span class="pill-row" id="dlServers"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Audio</span><span class="pill-row" id="dlAudio"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Subtitle</span><span class="pill-row" id="dlSubs"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Quality</span><span class="pill-row" id="dlQuality"></span></div>
+      <div class="sheet-row"><span class="sheet-label">Location</span><span class="pill-row" id="dlLoc"></span></div>
+      <div class="sheet-path" id="dlPath">${esc(dirPath)}</div>
+      <div class="sheet-row hidden" id="dlCustomRow"><input id="dlCustomPath" type="text" placeholder="Custom folder path…" value="${esc(dirPath)}" aria-label="Custom folder path"><button class="btn small" id="dlCustomApply">Apply</button></div>
+      <div class="sheet-note">Free on desktop — no ads, no unlock.</div>
+      <div class="sheet-actions"><button class="btn pill block" id="dlCancel">Close</button>
+      <button class="btn pill white block" id="dlGo">Download</button></div>`;
+    const pillRow = (el, options, current, onPick) => {
+      options.forEach((opt) => {
+        const b = document.createElement("button");
+        b.className = "mini-pill" + (current === opt ? " active" : "");
+        b.textContent = opt === "auto" ? "Auto" : opt;
+        b.onclick = () => {
+          el.querySelectorAll(".mini-pill").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+          onPick(opt);
+        };
+        el.appendChild(b);
+      });
+    };
+    const DL_PROVIDERS = ["auto", ...PROVIDER_ORDER, "kuro"];
+    pillRow(box.querySelector("#dlServers"), DL_PROVIDERS, provider, (v) => { provider = v; });
+    pillRow(box.querySelector("#dlAudio"), ["sub", "dub"], audio, (v) => { audio = v; });
+    pillRow(box.querySelector("#dlSubs"), ["English", "Japanese", "Off"], subtitle, (v) => { subtitle = v; });
+    pillRow(box.querySelector("#dlQuality"), ["1080p", "720p", "360p"], quality, (v) => { quality = v; });
+    pillRow(box.querySelector("#dlLoc"), ["internal", "external"], location, async (v) => {
+      location = v;
+      const row = box.querySelector("#dlCustomRow");
+      if (v === "internal") {
+        row.classList.add("hidden");
+        try { const r = await invoke("reset_download_dir"); box.querySelector("#dlPath").textContent = r.dir; } catch { /* keep */ }
+      } else {
+        row.classList.remove("hidden");
+      }
+    });
+    box.querySelector("#dlCustomApply").onclick = async () => {
+      const next = box.querySelector("#dlCustomPath").value.trim();
+      if (!next) { toast("Enter a folder path first."); return; }
+      try {
+        const r = await invoke("set_download_dir", { path: next });
+        box.querySelector("#dlPath").textContent = r.dir;
+        toast("Download folder updated");
+      } catch (e) { toast("Could not use that folder."); }
+    };
+    box.querySelector("#dlClose").onclick = () => window.closeSheet();
+    box.querySelector("#dlCancel").onclick = () => window.closeSheet();
+    box.querySelector("#dlGo").onclick = async () => {
+      const prov = provider === "auto" ? (currentProvider || "shiro") : provider;
+      window.closeSheet();
+      await downloadCurrent({
+        provider: prov, audio, quality,
+        subtitleLang: subtitle === "Off" ? null : subtitle,
+      });
+    };
   }
   async function downloadEpisode(ep, type, provider) {
     if (!ctx) { toast("Open the episode first, then download."); return; }

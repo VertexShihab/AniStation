@@ -12,6 +12,40 @@ same position; time-to-first-frame 5.2 s with the details-page prefetch,
 8.4 s without it. The downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 (v0.2.0) — see `screenshots/` and `BUILD.md`.
 
+**v0.4.4 (2026-12-02):** title bar rebuilt from the REAL ytm-rs app — source
+cloned (`grapedjuice/ytm-rs`) and the running v0.4.0 portable measured on
+the VM (ytm-rs is native Rust egui, not Tauri; its title bar lives in
+`src/ui/titlebar.rs`). 64px bar, hamburger, APK icon + "AniStation",
+Back/Forward/refresh, search pill, Guest avatar, min/max/close with the
+close hover and maximize-glyph flip taken from the real app. The plum
+wash is GONE — the bar is now flat and theme-matched (dark `#0C0C0D`,
+light `#FFFFFF`), exactly 64px everywhere (the old gradient faked a
+taller right side), and the window-controls notch bend is fixed (no fill,
+no curve). Includes v0.4.3's server Google sign-in flow and the Download
+episode sheet — v0.4.3 was never pushed separately. Verified on the VM —
+see `BUILD.md` ("Status: v0.4.4") and `screenshots/titlebar-ytmrs-*.png`,
+`screenshots/titlebar-uniform-*.png`.
+
+**Round-7 (2026-12-02, v0.4.3, local only — screenshots first):** Google
+login re-investigated from the APK from scratch — v0.4.2's callback host
+was WRONG: the manifest says `open.anistation.top/oauth/google/return`
+(not `anistation.top`), plus a `com.anistation.android://oauth/google`
+custom scheme. The real server flow is now implemented
+(`POST /oauth/google/start` → server-built auth URL → Google →
+`/oauth/google/callback` → `return#state.ticket` → `POST
+/oauth/google/complete` → `GET /users/me`); every server step proven
+live, Google answers 302 to the normal sign-in page (no more
+`redirect_uri_mismatch`). A real Google sign-in on his PC is the last
+unproven step; the wait screen has a paste box + deep-link auto-complete
+as fallback. DIY answer: his own Desktop-type Google Cloud client ID
+could give a Google-named local profile only — never AniStation cloud.
+Title bar left cluster now aligns with the content column (274px
+expanded / 102px collapsed, pixel-measured) and every sidebar rail icon
+sits on one vertical line. The player download button now opens a real
+Download episode sheet (Server/Audio/Subtitle/Quality/Location).
+Verified on the VM — see `BUILD.md` ("Status: v0.4.4") and
+`screenshots/v4-3-*.png`.
+
 **Round-6 (2026-12-02, v0.4.2, local only — screenshots first):** login
 root-caused — Windows `cmd /C start` ate every OAuth param after the
 first `&` (Google's "response_type missing"), fixed with rundll32; then
@@ -62,12 +96,15 @@ controls only, top-right glass settings, unavailable options hidden).
 Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
 `screenshots/v4-a*.png` (app shell) / `screenshots/v4-p*.png` (player).
 
-## Features (v0.4.2)
+## Features (v0.4.4)
 
 - **Dedicated app shell, not a web page:** frameless window with a custom
-  48px glass in-app titlebar (hamburger that collapses the sidebar, Back,
-  Forward, refresh, CENTERED search bar, profile avatar, circular
-  min / max / close; dragging the titlebar moves the window), left
+  64px in-app titlebar rebuilt from the real ytm-rs app's measured spec
+  (hamburger that collapses the sidebar, APK icon + "AniStation" on the
+  left, Back, Forward, refresh, search pill, Guest avatar, min / max /
+  close notch; dragging the titlebar moves the window; uniform 64px
+  everywhere, flat theme-matched surface — dark `#0C0C0D`, light
+  `#FFFFFF`, no plum wash), left
   sidebar (Home / Schedule / My List / Downloads / You, MY LISTS rows
   with live counts, Settings at the bottom), real APK icon everywhere,
   black `#000` background, `#1C1C1E` cards, white pills, green AIRING,
@@ -142,7 +179,7 @@ Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
   Backup & Restore (real `.anistationbackup` files, auto-backup settings,
   restore from local file; cloud restore honestly disabled),
   Connected apps (AniList/MAL — Connect opens the username-import flow,
-  sync is local-only, nothing faked as connected), About (version 0.4.2,
+  sync is local-only, nothing faked as connected), About (version 0.4.4,
   privacy/terms, Support → Donate page, Bug report page), Experimental
   settings, Appearance (System / Dark / Light — real premium light
   theme), Check for Updates (update sheet), Player settings,

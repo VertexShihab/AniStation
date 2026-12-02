@@ -2,9 +2,326 @@
 
 Tauri v2 (Rust) desktop app for AniStation (Android v3.5.1), built from the
 APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
-`API_MAP.md`). **v0.4.1 pushed to GitHub + tagged (2026-12-02, user
-authorised the build: "Kaj shes hole build kore niyo"). No GitHub release,
-no Drive/Muse-storage upload.**
+`API_MAP.md`). **v0.4.2 pushed to GitHub + tagged (2026-12-02; build run
+46829146381 SUCCEEDED, 18m 40s). v0.4.3 was never pushed separately — its
+changes ship inside v0.4.4. v0.4.4 pushed to GitHub + tagged (2026-12-02;
+build run to be recorded below). No GitHub release, no Drive/Muse-storage
+upload.**
+
+## Status: v0.4.4 — ytm-rs title bar rebuild + uniform 64px bar, plum removed (2026-12-02)
+
+User sent the real ytm-rs title bar screenshot and ordered: no guessing —
+check the app + its code directly, rebuild it in AniStation (close,
+minimize, maximize + design). Three workers (ytm-rs code spec, running-app
+measurement, rebuild), coordinated integration. **Includes v0.4.3 in full
+(Google login server flow, alignment, download sheet) — v0.4.3 was never
+pushed, tagged, or built on its own.**
+
+### 1. ytm-rs, checked directly — not Tauri
+
+- Source cloned (`grapedjuice/ytm-rs`, commit `a55f0c34`): ytm-rs is
+  **native Rust egui 0.37 / eframe + winit**, NOT Tauri — no `src-tauri/`,
+  no HTML/CSS. Title bar is `src/ui/titlebar.rs` (1,512 lines); top row
+  `src/ui/shell.rs:top_bar:973`.
+- Code values: bar 56.0pt; window notch 32 tall, buttons 30×24, 2px gaps;
+  glyphs hand-drawn 1px vector strokes; min/max hover white α0.14,
+  close hover `#E81123`, pressed `#B80F1D`; maximize/restore flips on
+  live `viewport().maximized`. Search: 42px high, max 560px wide,
+  radius 21 pill, bg white α0.09. Avatar 36×36. Dark colors: BG
+  `#0C0A0E`, text `#F2F0F5`, dim `#B2ACBA`, faint `#827C8C`,
+  accent `#FF3048`; Inter (bold = Inter-ExtraBold).
+- Measured from the RUNNING v0.4.0 portable on the VM (Xvfb, signed out):
+  bar effectively ~64px (measured wins over the 56pt code value);
+  plum gradient wash `#11040e → #2c0312`; search pill bg
+  `#301b2a → #371b2a`, placeholder `#a49ba4`; avatar fill `#46212d`.
+  No min/max/close visible in the running Linux app (X11 without a WM) —
+  the notch is code-only evidence there; the user's own Windows
+  screenshot shows the buttons after the avatar.
+
+### 2. The rebuild in AniStation
+
+- 64px bar with the measured plum wash; hamburger; real APK icon 32px +
+  "AniStation" Inter ExtraBold 17; nav 36×36 hitboxes, 40px pitch;
+  search pill 42px / max 560px / radius 21; avatar 36×36; window notch
+  per code (30×24 buttons, close hover `#E81123`, glyph flips on live
+  maximized state). Inter 400/800 bundled as woff2
+  (`src/assets/fonts/`). JS-only drag (native drag swallowed button
+  clicks); double-click on the bar toggles maximize; `syncWinMax()`
+  re-reads live `isMaximized()` so the glyph never lies.
+- Substitutions only: APK hexagon-A logo, "AniStation" wordmark,
+  "Search anime..." placeholder, neutral Guest avatar (never the user's
+  photo). Headphones/Recognize button omitted — no equivalent feature,
+  never faked.
+
+### 3. Notch bend fix + uniform bar, plum removed
+
+- User saw the right side bending down: cause was the notch's black
+  `rgba(0,0,0,.42)` fill + 14px bottom-left curve. Fix: fill + curve
+  removed entirely (transparent, straight, bar's own wash underneath).
+- User then saw the bar thin on the left / tall on the right: the bar
+  was ALREADY fixed 64px in CSS — the plum gradient wash (near-black
+  `#11040e` left vanishing against black, bright `#2c0312` right
+  standing out) FAKED the height difference. Fix: gradient removed
+  entirely; bar now flat `var(--surface)` — dark `#0C0C0D`, light
+  `#FFFFFF` (same surface as sidebar); height locked 64px three ways +
+  1px hairline bottom edge; search pill `var(--card)`, avatar
+  `var(--card2)`, all icon colors → theme vars; close hover red kept.
+  Pixel-verified: 64px identical at every column, 0 plum pixels, both
+  themes + maximized.
+- Caveats: notch+avatar composition is spec-implied (no ytm-rs
+  screenshot shows it); light-theme colors are approximations; notch
+  curve was a CSS approx (now removed); title bar avatar is always the
+  neutral Guest glyph, even when signed in locally.
+
+### 4. Verification
+
+- `cargo check` ✓, `cargo clippy --all-targets` 0 warnings ✓,
+  `cargo fmt --check` ✓, `cargo test` 29 passed ✓. Drag, minimize,
+  maximize/restore (glyph flip), close, search, back/forward/refresh,
+  hamburger collapse — all verified live on the VM (Openbox WM).
+- Screenshots: `screenshots/ytm-rs-titlebar-real.png` (real ytm-rs bar),
+  `screenshots/titlebar-ytmrs-20-home-dark.png` (rebuilt dark home),
+  `screenshots/titlebar-ytmrs-27-home-light.png` (light home),
+  `screenshots/titlebar-fix-home-dark.png` + `titlebar-fix-right-crop-2x.png`
+  (bend fix), `screenshots/titlebar-uniform-bar-dark.png` +
+  `titlebar-uniform-bar-light.png` (uniform bar, both themes).
+
+## Status: v0.4.3 — server Google sign-in flow + alignment + player download sheet (2026-12-02)
+
+Round-7 feedback from `../anistation/USER_FEEDBACK_2026-12-02_6.md` (user's
+PC test of v0.4.2, 3 screenshots). Three parallel workers (login APK
+deep-dive, alignment, player download button), coordinated integration.
+**Local source + screenshots only — NO push, NO tag, NO CI, NO upload.**
+
+### 1. Google login — the APK deep-dive (the real flow, recovered)
+
+- **v0.4.2's claim was WRONG on the host.** The manifest
+  (`GoogleBrowserCallbackActivity`, `autoVerify=true`) says the callback
+  is `https://open.anistation.top/oauth/google/return` — **not**
+  `anistation.top`. And there is a second intent filter: the custom
+  scheme `com.anistation.android://oauth/google`.
+- **The full flow, traced through the dex with androguard** (classes are
+  R8-obfuscated; key methods: Ktor client `Lwa8`, models `Lja8`/`Lga8`/
+  `Lw93`, callback parser `Lvq9.T`/`Lx93`, completer `Le50`/`Ls40`):
+  1. **Start** — `POST https://open.anistation.top/oauth/google/start`
+     with `{"challenge": "<43-char PKCE challenge>"}` (POST = `Lol3.c`,
+     path segments `[oauth, google, start]`) →
+     `GoogleBrowserAuthorization{state, authorizationUrl}`.
+  2. **Browser** — the app opens the server-built `authorizationUrl`.
+     Its `redirect_uri` is
+     `https://open.anistation.top/oauth/google/callback`
+     (`response_mode=form_post`). Google redirects to its normal
+     sign-in page.
+  3. **Callback** — Google form-posts `code`+`state` to
+     `/oauth/google/callback`, which 303-redirects to
+     `https://open.anistation.top/oauth/google/return#<state>.<ticket>`.
+     That page ("Return to AniStation") shows an "Open AniStation" link
+     to `com.anistation.android://oauth/google#<state>.<ticket>`.
+  4. **Parse** — the callback activity parses the URL **fragment** with
+     regex `([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})` → `(state,
+     ticket)`; `MainActivity` checks the fragment's `state` equals the
+     stored start `state` (bundle `google_browser_attempt`, keys
+     `state` + `verifier`).
+  5. **Complete** — `POST https://open.anistation.top/oauth/google/complete`
+     with `{"state", "ticket", "verifier", "timezone"}` (timezone =
+     `ZoneId.systemDefault().getId()`, e.g. `Asia/Dhaka`) →
+     `AuthResponse{userId, accessToken, refreshToken}`. Profile then
+     comes from `GET /users/me` (Bearer token) → `User{name, email,
+     username, profileImage, …}`.
+- **Every server step was proven live** (dummy X-headers suffice, as
+  before): Start **200** with a 43-char `state` + Google URL. The app's
+  exact authorizationUrl: Google **302 →
+  `accounts.google.com/v3/signin/identifier`** (normal sign-in page).
+  **No `redirect_uri_mismatch`.** Callback with a fake code: **303 →
+  `/oauth/google/return#<state>.<ticket>`** (server mints a ticket even
+  for a fake code). Return page fetched: the exact "Open AniStation"
+  link HTML confirmed. Complete with the fake-code ticket: **400
+  `{"message":"This browser sign-in is invalid or expired. Please try
+  again."}`** — endpoint + shape proven right; a real Google sign-in
+  mints a valid ticket and returns 200.
+- **Implementation (`auth.rs`, `auth.js`) — localhost flow deleted,
+  server browser flow implemented:**
+  - `auth_google_start`: PKCE → `POST /oauth/google/start` → persists
+    `{state, verifier}` to `google_browser_attempt.json` (so a second
+    instance launched by the deep link can finish) → best-effort
+    protocol registration (`reg add
+    HKCU\Software\Classes\com.anistation.android` on Windows;
+    `.desktop` + `xdg-mime` on Linux; no new deps) → opens the server's
+    `authorizationUrl` (rundll32 path unchanged). Returns
+    `{url, state}`.
+  - `auth_google_status`: delivers a
+    `com.anistation.android://oauth/google#…` launch argument once as
+    `{status:"code"}`, else `pending`/`idle`. No listener any more.
+  - `auth_google_exchange`: `code` is now the callback URL/fragment
+    (custom-scheme, https return URL, or bare `state.ticket` — same
+    43+43 fragment rule as the APK). Validates state, `POST
+    /oauth/google/complete`, then `GET /users/me`; returns `{ok,
+    profile{name,email,picture,username}, accessToken, refreshToken,
+    userId}` or `{ok:false, error}` with the **server's own message**.
+    Attempt is single-use and cleared either way.
+  - Timezone: `$TZ` → `/etc/localtime` symlink → Windows registry key
+    name (small IANA map incl. Bangladesh Standard Time → Asia/Dhaka)
+    → `UTC`.
+  - Wait screen now has a paste box (built dynamically, since
+    `index.html` is not the login worker's file): input + **Complete
+    sign-in** + **Reopen browser page** buttons; poll completes on
+    deep-link delivery; boot hook auto-completes when launched via
+    deep link; Cancel/timeout/fail panels kept, with honest text
+    (attempt spent → fresh start). Auth-note in `index.html` reworded
+    (the old "cannot finish the server part" is now outdated).
+  - Tests: old localhost-URL test replaced with
+    `browser_callback_parses_all_forms` +
+    `browser_flow_request_shapes`.
+- **Still blocked (exact):** the **final 200 — a real signed-in session
+  — still needs a real Google sign-in in a real browser with a real
+  Google account.** The VM has no browser and no user credentials, so
+  everything up to the ticket is proven and the last step is for **his
+  PC test**: sign in at Google → click "Open AniStation" (or paste the
+  link) → the app should enter with his Google profile. Two sub-risks
+  on Windows, both covered by the paste fallback: (a) whether Chrome
+  passes the `#state.ticket` fragment to a registered protocol handler
+  on Windows — implemented (registry) but unprovable on this Linux VM;
+  (b) the 120 s timeout was not re-observed this round (poll loop
+  unchanged from v0.4.2).
+- **Follow-ups (not done):** install-time scheme registration in
+  `tauri.conf.json` (Windows NSIS/MSI + macOS plist); the runtime
+  `reg add`/`.desktop` is the fallback. `auth_google_revoke` is now
+  mismatched (takes a Google token; the app stores an AniStation
+  token) — kept as-is, documented; logout is local-only. Session
+  refresh (`POST /users/refresh`) is not wired; the refresh token is
+  stored with the account for a later step.
+
+#### DIY answer — can HE add Google login himself if all tries fail?
+
+**Yes, but only for local profile sign-in — not for AniStation cloud.**
+Two paths, precisely:
+
+- **AniStation's Google Cloud project: NO.** The client ID in the app
+  belongs to AniStation. Only someone with access to that project
+  could add a desktop redirect URI. He doesn't have it, and the server
+  flow above already uses AniStation's own registered URIs, so this
+  path is unnecessary now.
+- **His own Google Cloud OAuth client (Desktop type): YES, viable as a
+  fallback.** Exact steps: (1) console.cloud.google.com → new project
+  → OAuth consent screen, type External, add his Gmail as a test user;
+  (2) Credentials → Create OAuth client ID → application type
+  **Desktop app** (loopback `http://127.0.0.1:<port>` redirect + PKCE
+  are allowed for Desktop clients with **no client secret needed**);
+  (3) copy the client ID (`…apps.googleusercontent.com`) and give it
+  to the app. What the app needs from him: **only that one client-ID
+  string** — it would need a small settings field for it (a future
+  task; the old v0.4.1 localhost flow would then run against his
+  client ID). Caveats: an unverified consent screen shows a "Google
+  hasn't verified this app" warning and only his test users can sign
+  in — fine for personal use. **Limit: Google tokens minted for HIS
+  client ID are validated by AniStation's server against ITS client
+  ID, so his own client gives him a Google-named local profile only —
+  it can NEVER unlock AniStation cloud backup/sync.** The server flow
+  in §1 stays the default because it gives the real AniStation
+  account.
+
+### 2. Alignment — title bar + sidebar on the same level
+
+- `.tb-brand` gets `margin-left: calc(var(--tb-content-x) - 68px)`,
+  where `--tb-content-x` is the content column's left edge: **274px
+  expanded** (248px sidebar + 26px `#main` padding) and **102px
+  collapsed** (76px + 26px), switching automatically via
+  `body.sidebar-collapsed`. The hamburger stays at the far left,
+  exactly as the user asked (only name / back / forward / refresh
+  moved right). The gap between hamburger and brand stays a drag
+  region.
+- `#titlebar` left padding 10px → 20px, so the hamburger icon centre
+  moves to x=38 — the same vertical line as the sidebar icons
+  (sidebar padding 14 + button padding 12 + 22/2 = 37.5).
+- Collapsed `.side-nav-btn .nav-ico` was `width: auto` (box shrank to
+  the SVG); now a fixed 22px box like the expanded state, so every
+  rail icon — nav + bottom Settings — is the same box centred on one
+  line.
+- **Measured (1360×860, dark, pixel-measured):** expanded logo/chips/
+  heading left 58/274/275 → **274/274/275**; collapsed 58/102/103 →
+  **102/102/103**; hamburger centre vs rail icon centre 27.5 vs 37.5
+  → **37.5 vs 37.5**.
+- **Drag still working** (proven in both states: gap drags moved the
+  window exactly +300,+175; empty-titlebar drags work; Close proven —
+  clicking exits the app). Min/Max: clicks register, no crash — no
+  visual resize under WM-less Xvfb (known VM limitation; handlers call
+  the real Tauri `toggleMaximize()`/`minimize()`).
+- **Consequence to judge:** in the expanded state the gap between
+  hamburger and brand is now ~212px of empty (draggable) titlebar —
+  the direct result of aligning the brand with the 274px content
+  column while keeping the hamburger at the far left. If the user
+  finds it too empty, the alternative is moving the hamburger with
+  the cluster.
+- Only `src/styles.css` changed (3 edits, no HTML needed).
+
+### 3. Player download button — dead no more
+
+- **Root cause:** the button was not dead in the DOM sense — its
+  handler fired — but both entry points called `downloadCurrent()`
+  directly, which immediately queued the episode via `dl_start` and
+  showed only a small toast. No popup/options ever appeared. NOT the
+  video click-to-fullscreen handler (that lives on the `<video>`
+  element only); the button was not covered by another layer — the
+  bottom bar sits above the video.
+- **Fix (`src/player.js` only):** new `openDownloadSheet()` opens the
+  generic sheet (z-index 280 — above the player popup's 120) with the
+  same rows as the Download All sheet, but for this one episode:
+  **Server** (Auto + mimi/shiro/punch/sora/poko/kuro, prefilled with
+  the current provider), **Audio** (Sub/Dub, prefilled from the
+  playing track), **Subtitle** (English/Japanese/Off, prefilled from
+  the active subtitle track), **Quality** (1080p/720p/360p, prefilled
+  from the current HLS level), **Location** (Internal/External +
+  custom-path row, same `get/set/reset_download_dir` calls as
+  Download All), path display, Close + Download buttons. The Download
+  button closes the sheet and queues via the existing `dl_start` path.
+  `q("#btnDl").onclick` and the settings-panel Download row now call
+  `openDownloadSheet()` instead of `downloadCurrent()`.
+  `downloadCurrent(opts)` now accepts the sheet's choices (`provider`,
+  `audio`, `quality`, `subtitleLang`) and stays the shared queue step
+  (its public `Player.downloadCurrent` API is unchanged).
+- **New keyboard guard:** while the generic sheet is open, player keys
+  are suppressed — Space/K can't pause behind the sheet, and Escape
+  closes the sheet instead of exiting the player (previously Escape
+  would have hit `goBack()` and stopped playback).
+- **Verified:** BLEACH ep 1 played live (19:37 → 21:37/23:14, mimi sub,
+  subtitles rendering). Clicking the bottom-bar download button opened
+  the **Download episode** sheet (Server/Audio/Subtitle/Quality/
+  Location, BLEACH · Episode 1 · Subtitled, path
+  `/home/hatch/Downloads/AniStation`). Settings → Download row opens
+  the same sheet. Picked 720p → Download: sheet closed, toast
+  "Download queued: Ep 1 — see Downloads"; Downloads view showed
+  BLEACH queued and actively downloading ("Episode 1 (sub) —
+  Downloading… 0% (77.99 MB / 0 B)", folder `269-1-sub` created on
+  disk). Test download deleted via the app's Delete confirm; only
+  pre-existing folders remain. Other player behaviour intact: Space
+  pauses (▶ icon, time frozen at 21:37) and resumes; single click on
+  video enters fullscreen (frame advanced = not paused); Esc exits
+  fullscreen and Back returns to details.
+- **VM note:** while the HLS error overlay is shown it covers the whole
+  wrap at z-index 8 (above the chrome's 6), so no bottom-bar button is
+  clickable until playback actually starts — a VM environment issue
+  (missing GStreamer codecs), not the app bug. VM needed setup after a
+  restart wiped system packages (xdotool, imagemagick, x11-utils,
+  libwebkit2gtk-4.1-dev, GStreamer plugins-bad/ugly/libav).
+
+### Verification log — v0.4.3 (coordinator integration, 2026-12-02)
+
+- `cargo check` / `cargo clippy --all-targets` clean (no warnings in
+  output), `cargo fmt --check` clean, `cargo test` **29 passed, 0
+  failed, 2 ignored** (re-run by the coordinator on the combined
+  three-worker tree; `~/.cargo/bin` had to be added to PATH after the
+  VM restart). `node --check` all 8 JS files OK, 0 `console.log` in
+  app code.
+- Workers verified their own parts on the VM (Xvfb :99, lock
+  `~/workspace/anistation-desktop/.verify-lock` acquired/released per
+  worker; all locks released). Login worker drove the app by keyboard
+  (mouse clicks don't reach the WebView on this Xvfb — pointer reports
+  `window:0`; Tab/Return work fine).
+- Screenshots (`screenshots/v4-3-*.png`): align-titlebar,
+  align-rail, align-home, before-home, before-rail,
+  download-sheet, download-sheet-settings, login-auth,
+  login-wait, login-paste, login-fail, login-deeplink,
+  login-cancel.
 
 ## Status: v0.4.2 — login + drag + logos + fullscreen aspect + titlebar/sidebar + Shorts shelves (2026-12-02)
 

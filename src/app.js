@@ -250,8 +250,8 @@ function showViewSilent(name) {
   setTitleView(name);
 }
 function setTitleView(name) {
-  // v0.3.1: the titlebar no longer shows a view label (Spotify-style bar:
-  // hamburger, nav, centered search, avatar, window controls) — kept as a
+  // v0.3.1: the titlebar no longer shows a view label (ytm-rs bar:
+  // hamburger, brand, nav, search, avatar, window controls) — kept as a
   // no-op so showView/showViewSilent keep working unchanged.
 }
 els.backBtn.onclick = goBack;
@@ -268,16 +268,17 @@ els.menuBtn.onclick = () => {
   store.set("as_sidebar_collapsed", !store.get("as_sidebar_collapsed", false));
   applySidebarCollapsed();
 };
-/* Titlebar avatar (v0.4.0): a guest / no-account profile shows the
- * neutral designed SVG avatar — NEVER a photo. A real local account
- * shows ONLY the photo the user chose (or their Google picture). */
+/* Titlebar avatar: ALWAYS the neutral guest glyph — the titlebar
+ * NEVER shows the user's photo (v0.4.0 rule). A signed-in account's
+ * photo still shows on the You page / edit profile, which use
+ * avatarHtml() directly. */
 window.avatarHtml = function (src) {
   if (src) return `<img class="avatar-img" src="${esc(src)}" alt="">`;
   return `<span class="avatar-guest">${ICO.guestAvatar}</span>`;
 };
 window.syncTbAvatar = function () {
   const wrap = els.tbAvatar;
-  if (wrap) wrap.innerHTML = avatarHtml(settings.profile?.avatar || "");
+  if (wrap) wrap.innerHTML = `<span class="avatar-guest">${ICO.user}</span>`;
 };
 /* Sidebar "My Lists" (v0.3.1, YouTube Music PLAYLISTS section): one row
  * per My List status with a live count from localStorage; clicking opens
@@ -316,30 +317,71 @@ document.addEventListener("keydown", (e) => {
 function currentWindow() {
   return window.__TAURI__?.window?.getCurrentWindow?.() || null;
 }
+/* Keep the maximize / restore glyph honest: the window can also be
+ * maximized by the OS, the taskbar, or a double-click on the bar, so
+ * the button re-reads the live state instead of trusting its own
+ * last click (ytm-rs flips the glyph on live maximized state). */
+async function syncWinMax() {
+  const w = currentWindow();
+  if (!w) return;
+  try { els.winMax.classList.toggle("maximized", await w.isMaximized()); } catch { /* no window api */ }
+}
 els.winMin.onclick = async () => { try { await currentWindow()?.minimize(); } catch { /* no window api */ } };
 els.winMax.onclick = async () => {
   const w = currentWindow();
   if (!w) return;
   try {
     await w.toggleMaximize();
-    els.winMax.classList.toggle("maximized", await w.isMaximized());
+    await syncWinMax();
   } catch { /* no window api */ }
 };
 els.winClose.onclick = async () => { try { await currentWindow()?.close(); } catch { window.close(); } };
+try {
+  const w = currentWindow();
+  if (w && typeof w.onResized === "function") w.onResized(() => { syncWinMax(); });
+} catch { /* no window api */ }
+syncWinMax();
 
-/* Frameless window drag (v0.4.0, fixed v0.4.2): a pointerdown on the
- * titlebar drags the window through Tauri's startDragging(). Interactive
- * children (buttons, the search input, the avatar, the window controls)
- * are excluded, so they keep working. data-tauri-drag-region marks the
- * bar itself; ONLY the interactive elements carry
- * data-tauri-drag-region="false". v0.4.0 also marked the search and
- * right CONTAINERS non-draggable, which left almost no grabbable
- * pixels — the bar looked draggable but wasn't. That is the bug the
- * user hit on his PC. */
-els.titlebar.addEventListener("pointerdown", async (e) => {
+/* Frameless window drag (v0.4.0, fixed v0.4.2, JS-only since the
+ * ytm-rs rebuild): the drag starts on pointer MOVE, not on
+ * pointerdown (ytm-rs drag_strip: StartDrag only once the pointer
+ * is decidedly dragging). Starting it on pointerdown swallowed the
+ * click — the browser never fired dblclick after a press that began
+ * a drag, so double-click to maximize/restore did nothing (proven
+ * on the VM with a probe toast: the dblclick handler never ran).
+ * A press without movement is a plain click; a press that moves
+ * >4px starts the drag through Tauri's startDragging(). Interactive
+ * children (buttons, the search input, the avatar, the window
+ * controls) are excluded, so they keep working. No
+ * data-tauri-drag-region on the header: the native attribute raced
+ * the window buttons and the double-click toggle. */
+let barPress = null, barDragging = false;
+els.titlebar.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
+  barPress = { x: e.clientX, y: e.clientY };
+  barDragging = false;
+});
+window.addEventListener("pointermove", async (e) => {
+  if (!barPress || barDragging) return;
+  if (Math.hypot(e.clientX - barPress.x, e.clientY - barPress.y) < 4) return;
+  barDragging = true;
+  barPress = null;
   try { await currentWindow()?.startDragging(); } catch { /* no window api */ }
+  barDragging = false;
+});
+const clearBarPress = () => { barPress = null; };
+window.addEventListener("pointerup", clearBarPress);
+window.addEventListener("pointercancel", clearBarPress);
+
+/* Double-click on the bar toggles maximize / restore (ytm-rs
+ * drag_area), like a native title bar. Interactive children are
+ * excluded, same as the drag handler above. */
+els.titlebar.addEventListener("dblclick", async (e) => {
+  if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
+  const w = currentWindow();
+  if (!w) return;
+  try { await w.toggleMaximize(); await syncWinMax(); } catch { /* no window api */ }
 });
 
 /* ---------------- cards ---------------- */

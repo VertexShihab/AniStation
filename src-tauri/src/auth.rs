@@ -1,5 +1,5 @@
 //! Device identity, real signed headers, best-effort register, and
-//! Google sign-in (PKCE, system browser + localhost redirect).
+//! Google sign-in (the app's own server browser flow — see below).
 //!
 //! Background (see `../anistation/VIDEO_ANALYSIS.md` §15 and the Auth
 //! notes in `../anistation/API_MAP.md`): v0.1.0 sent *dummy*
@@ -22,28 +22,74 @@
 //!   `attempt_register_once` sends our best reconstruction
 //!   (`{"signedRequest":"<Registration JSON string>"}`) exactly once
 //!   and records the outcome; it never retries automatically.
-//! * Google sign-in uses the APK's web client ID, but no client secret
-//!   exists in the APK (the app's server holds it), so the code
-//!   exchange at Google will almost certainly fail with
-//!   `invalid_client`/`unauthorized_client`. That failure is reported
-//!   verbatim, never faked as a signed-in state.
-//! * v0.4.2, PROVEN (user's PC + live curl probe 2026-12-02): the
-//!   "response_type missing" error he saw was `open_url` routing the
-//!   auth URL through `cmd /C start` on Windows — cmd splits on `&`,
-//!   so Google received only `?client_id=...`. Fixed by opening URLs
-//!   with rundll32 (see `api::open_url`). The NEXT error is also
-//!   proven: with the URL intact, Google answers
-//!   `redirect_uri_mismatch` — this web client ID does not accept
-//!   `http://127.0.0.1:<port>` (only its registered redirect URIs). The
-//!   real Android app's callback is `https://anistation.top/oauth/
-//!   google/return` (AndroidManifest intent filter for
-//!   GoogleBrowserCallbackActivity), which only AniStation's server
-//!   can complete — and the server's browser-start endpoint path was
-//!   never found (~31 guesses, all 404). So desktop Google sign-in
-//!   cannot complete without the server; the local account is the
-//!   real path. The UI says this plainly.
 //! * No cloud backup/sync account endpoints are known; the local
 //!   profile is the real account.
+//!
+//! GOOGLE SIGN-IN — THE REAL FLOW (v0.4.3, recovered from the APK
+//! with androguard + proven live 2026-12-02; this REPLACES the v0.4.2
+//! localhost flow, which Google rejects with redirect_uri_mismatch):
+//! * The app NEVER talks to Google directly. It calls the app's own
+//!   server: `POST /oauth/google/start {"challenge": <PKCE challenge>}`
+//!   (Ktor client `Lwa8.e`, POST = `Lol3.c`, path segments
+//!   `[oauth, google, start]`, body `GoogleBrowserStartRequest{challenge}`)
+//!   → `Response<GoogleBrowserAuthorization{state, authorizationUrl}>`.
+//!   Proven live: 200 with a 43-char `state` and a Google auth URL.
+//! * The app opens that `authorizationUrl` in the system browser
+//!   (Custom Tabs on Android). The URL is built BY THE SERVER: its
+//!   `redirect_uri` is `https://open.anistation.top/oauth/google/callback`
+//!   (response_mode=form_post) — a URI registered with Google, so
+//!   Google answers with the normal sign-in page (302 to
+//!   `/v3/signin/identifier`), NOT redirect_uri_mismatch. Proven live.
+//! * After sign-in Google form-posts `code`+`state` to
+//!   `/oauth/google/callback`, which 303-redirects the browser to
+//!   `https://open.anistation.top/oauth/google/return#<state>.<ticket>`
+//!   (proven live, even for a fake code — the server mints the ticket
+//!   there). That page ("Return to AniStation") shows an "Open
+//!   AniStation" link to `com.anistation.android://oauth/google#<state>.<ticket>`.
+//! * The app's `GoogleBrowserCallbackActivity` accepts BOTH forms
+//!   (AndroidManifest intent filters, `autoVerify=true` on the https
+//!   one): `https://open.anistation.top/oauth/google/return` AND the
+//!   custom scheme `com.anistation.android://oauth/google`. It parses
+//!   the URL FRAGMENT with the regex
+//!   `([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})` → `(state, ticket)`
+//!   (`Lx93{a, b}` via `Lvq9.T`), then `MainActivity` checks the
+//!   fragment's state equals the stored `state` from the start
+//!   response (bundle "google_browser_attempt", keys `state` +
+//!   `verifier`), and calls:
+//! * `POST /oauth/google/complete {"state", "ticket", "verifier",
+//!   "timezone"}` (Ktor `Lwa8.a`, POST, segments
+//!   `[oauth, google, complete]`, body
+//!   `GoogleBrowserCompleteRequest{state, ticket, verifier, timezone}`,
+//!   timezone = `ZoneId.systemDefault().getId()`, e.g. "Asia/Dhaka")
+//!   → `Response<AuthResponse{userId, accessToken, refreshToken}>`.
+//!   Proven live with a fake-code ticket: HTTP 400 "This browser
+//!   sign-in is invalid or expired. Please try again." — the endpoint
+//!   and the shape are right; a real Google sign-in mints a valid
+//!   ticket and returns 200. The profile then comes from
+//!   `GET /users/me` (Bearer accessToken) → `User{name, email,
+//!   username, profileImage, ...}`.
+//! * v0.4.2 CLAIM CORRECTED: the callback is NOT
+//!   `https://anistation.top/oauth/google/return`. The manifest says
+//!   host `open.anistation.top`, path `/oauth/google/return`, and the
+//!   redirect_uri Google actually uses is
+//!   `https://open.anistation.top/oauth/google/callback`.
+//! * Desktop deep link: the browser's "Open AniStation" link uses the
+//!   `com.anistation.android://` scheme, so the desktop app registers
+//!   that scheme as its protocol handler (best effort, `reg add` on
+//!   Windows / `.desktop` + `xdg-mime` on Linux — no new deps) and
+//!   accepts the callback URL as a launch argument. If the OS hands
+//!   the link back, the flow completes automatically; if not, the
+//!   wait screen offers a paste box for the link (right-click the
+//!   "Open AniStation" link → copy → paste) — same data, same
+//!   completion. The attempt (state + verifier) is persisted to
+//!   `google_browser_attempt.json` so a second instance launched by
+//!   the deep link can finish the flow.
+//! * What is still NOT possible: nothing server-side is faked, and a
+//!   completed sign-in still needs a real Google sign-in in the
+//!   browser (the ticket is only valid for the Google code the user
+//!   just approved). Session refresh (`POST /users/refresh`) is not
+//!   wired yet — the refresh token is stored with the account for a
+//!   later step.
 //!
 //! Installation file (`api-installation.json`, app data dir):
 //! ```json
@@ -71,23 +117,41 @@ use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::path::Path;
 use tauri::{AppHandle, Manager, State};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
 pub const INSTALLATION_FILE: &str = "api-installation.json";
 pub const REGISTER_MARKER_FILE: &str = "auth_registered.json";
 pub const SESSION_FILE: &str = "auth_session.json";
 
-/// Google OAuth web client ID found in the APK (no client secret exists
-/// in the APK — the app's server holds it).
+/// Google OAuth web client ID found in the APK. The desktop app no
+/// longer builds a Google auth URL itself (v0.4.3: the server builds
+/// it — see the module docs), so this is kept only as the reference
+/// value for the account the server uses; it is not sent anywhere.
+#[allow(dead_code)]
 pub const GOOGLE_CLIENT_ID: &str =
     "801867429014-7q3lgpp400ld4prjhlqm7hdma62eqsip.apps.googleusercontent.com";
-const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
-const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const GOOGLE_USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
+/// The server's browser-sign-in endpoints (Ktor `Lwa8.e` / `Lwa8.a`).
+const GOOGLE_START_PATH: &str = "/oauth/google/start";
+const GOOGLE_COMPLETE_PATH: &str = "/oauth/google/complete";
+const GOOGLE_ME_PATH: &str = "/users/me";
+/// The redirect URI Google actually uses for this client ID (built
+/// into the server's authorizationUrl — NOT a desktop URI).
+#[allow(dead_code)]
+const GOOGLE_CALLBACK_URL: &str = "https://open.anistation.top/oauth/google/callback";
+/// The "Return to AniStation" page the server redirects to after the
+/// Google callback, and the custom scheme the page's "Open AniStation"
+/// link uses. Both are accepted by the real app's callback activity.
+#[allow(dead_code)]
+const GOOGLE_RETURN_URL: &str = "https://open.anistation.top/oauth/google/return";
+const BROWSER_CALLBACK_SCHEME: &str = "com.anistation.android";
+/// Persisted browser attempt (mirrors the app's "google_browser_attempt"
+/// bundle: keys `state` + `verifier`), so a second instance launched
+/// by the deep link can finish the flow.
+const BROWSER_ATTEMPT_FILE: &str = "google_browser_attempt.json";
+/// Revoking a Google token at Google (kept for the best-effort revoke
+/// command; the server flow's own session is local-only, see below).
 const GOOGLE_REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 
 // ---------------------------------------------------------------------------
@@ -255,27 +319,28 @@ pub fn pkce_verifier() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Google sign-in shared state
+// Google sign-in shared state (server browser flow, v0.4.3)
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug)]
-struct PendingFlow {
+/// One browser sign-in attempt: the `state` the server returned from
+/// `/oauth/google/start` plus our PKCE `verifier`, which the server
+/// needs back at `/oauth/google/complete` (the app keeps the verifier
+/// in its "google_browser_attempt" bundle the same way).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct BrowserAttempt {
+    state: String,
     verifier: String,
-    redirect_uri: String,
+    #[serde(default)]
+    started_at: i64,
 }
 
 pub(crate) struct GoogleState {
-    pending: Option<PendingFlow>,
-    /// The redirect result, once: `Ok(code)` or `Err(message)`.
-    result: Option<Result<String, String>>,
-    /// True after a "code" result was handed out (status then reads
-    /// "idle" — the code is delivered once — while `pending` is kept
-    /// until `auth_google_exchange` consumes the verifier).
-    code_delivered: bool,
-    /// The callback listener task, so `auth_google_cancel` can abort
-    /// it (v0.4.2: a flow whose browser errored never gets a callback,
-    /// and without this the stale `pending` blocked every retry).
-    task: Option<tauri::async_runtime::JoinHandle<()>>,
+    attempt: Option<BrowserAttempt>,
+    /// A `com.anistation.android://oauth/google#state.ticket` URL the
+    /// OS handed this process as a launch argument, not yet delivered
+    /// to the frontend (see `take_launch_deep_link`).
+    deep_link: Option<String>,
+    deep_link_delivered: bool,
 }
 
 /// Shared auth state (Google flow). Managed in `AppState`.
@@ -287,12 +352,194 @@ impl AuthState {
     pub fn new() -> Self {
         Self {
             google: Mutex::new(GoogleState {
-                pending: None,
-                result: None,
-                code_delivered: false,
-                task: None,
+                attempt: None,
+                deep_link: None,
+                deep_link_delivered: false,
             }),
         }
+    }
+}
+
+fn attempt_file_path(app: &AppHandle) -> std::path::PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("anistation-desktop"))
+        .join(BROWSER_ATTEMPT_FILE)
+}
+
+fn persist_attempt(app: &AppHandle, attempt: &BrowserAttempt) {
+    let path = attempt_file_path(app);
+    if let Ok(text) = serde_json::to_string_pretty(attempt) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, text);
+    }
+}
+
+fn load_attempt_file(app: &AppHandle) -> Option<BrowserAttempt> {
+    let text = std::fs::read_to_string(attempt_file_path(app)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn clear_attempt_file(app: &AppHandle) {
+    let _ = std::fs::remove_file(attempt_file_path(app));
+}
+
+/// The callback URL the OS handed this process as a launch argument
+/// (a second instance started by the `com.anistation.android://`
+/// protocol handler, or the dev binary started with the URL). The
+/// fragment is part of the argument — browsers pass the whole URL,
+/// including `#state.ticket`, to a registered protocol handler.
+fn take_launch_deep_link() -> Option<String> {
+    std::env::args()
+        .find(|arg| arg.starts_with(&format!("{BROWSER_CALLBACK_SCHEME}://oauth/google")))
+}
+
+/// The system IANA timezone id (the server records it as `timezone`
+/// in the complete request, like Android's `ZoneId.systemDefault()`
+/// — e.g. "Asia/Dhaka"). Best effort: `$TZ`, then the `/etc/localtime`
+/// symlink target, then the Windows time-zone key name mapped to IANA,
+/// else "UTC". A wrong value here does not block sign-in; the server
+/// only records it.
+fn system_timezone_id() -> String {
+    if let Ok(tz) = std::env::var("TZ") {
+        let tz = tz.trim_matches('/');
+        if !tz.is_empty() && tz.contains('/') {
+            return tz.to_string();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(target) = std::fs::read_link("/etc/localtime") {
+            if let Some(name) = target.to_string_lossy().split("zoneinfo/").nth(1) {
+                if !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+                "/v",
+                "TimeZoneKeyName",
+            ])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if let Some(line) = text.lines().find(|l| l.contains("TimeZoneKeyName")) {
+                if let Some(name) = line.split("REG_SZ").nth(1) {
+                    let name = name.trim();
+                    // Common Windows key names → IANA ids.
+                    let mapped = match name {
+                        "Bangladesh Standard Time" => "Asia/Dhaka",
+                        "India Standard Time" => "Asia/Kolkata",
+                        "Pakistan Standard Time" => "Asia/Karachi",
+                        "UTC" => "UTC",
+                        "GMT Standard Time" => "Europe/London",
+                        "Central European Standard Time" => "Europe/Berlin",
+                        "Eastern Standard Time" => "America/New_York",
+                        "Central Standard Time" => "America/Chicago",
+                        "Pacific Standard Time" => "America/Los_Angeles",
+                        _ => "",
+                    };
+                    if !mapped.is_empty() {
+                        return mapped.to_string();
+                    }
+                }
+            }
+        }
+    }
+    "UTC".to_string()
+}
+
+/// Register `com.anistation.android://` as this app's protocol handler
+/// so the browser's "Open AniStation" link on the return page can hand
+/// the callback URL back to the app (the desktop equivalent of the
+/// Android intent filter). Best effort, idempotent, no admin needed
+/// (HKCU on Windows, `~/.local/share/applications` on Linux). If it
+/// fails, the paste box on the wait screen is the fallback — the flow
+/// still works, the user just pastes the link instead of clicking it.
+fn register_browser_protocol() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let exe = exe.to_string_lossy().to_string();
+        let base = format!(r"HKCU\Software\Classes\{BROWSER_CALLBACK_SCHEME}");
+        let command = format!("\"{exe}\" \"%1\"");
+        let run = |args: &[&str]| {
+            let _ = std::process::Command::new("reg").args(args).output();
+        };
+        run(&[
+            "add",
+            &base,
+            "/ve",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "URL:AniStation Protocol",
+            "/f",
+        ]);
+        run(&[
+            "add",
+            &base,
+            "/v",
+            "URL Protocol",
+            "/t",
+            "REG_SZ",
+            "/d",
+            "",
+            "/f",
+        ]);
+        run(&[
+            "add",
+            &format!(r"{base}\shell\open\command"),
+            "/ve",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &command,
+            "/f",
+        ]);
+        crate::log_msg(
+            "[anistation] registered com.anistation.android:// protocol handler (best effort)",
+        );
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let apps_dir = match std::env::var("HOME") {
+            Ok(home) => std::path::PathBuf::from(home).join(".local/share/applications"),
+            Err(_) => return,
+        };
+        let desktop = apps_dir.join("anistation-desktop.desktop");
+        let content = format!(
+            "[Desktop Entry]\nName=AniStation Desktop\nExec={} %u\nType=Application\nTerminal=false\nMimeType=x-scheme-handler/com.anistation.android;\n",
+            exe.to_string_lossy()
+        );
+        if std::fs::create_dir_all(&apps_dir).is_ok() && std::fs::write(&desktop, content).is_ok() {
+            let _ = std::process::Command::new("xdg-mime")
+                .args([
+                    "default",
+                    "anistation-desktop.desktop",
+                    "x-scheme-handler/com.anistation.android",
+                ])
+                .output();
+            crate::log_msg(
+                "[anistation] registered com.anistation.android:// protocol handler (best effort)",
+            );
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // macOS registers schemes in the app bundle's Info.plist at
+        // install time (tauri.conf.json) — nothing to do at runtime.
+        let _ = exe;
     }
 }
 
@@ -444,301 +691,369 @@ pub async fn auth_status(app: AppHandle, state: State<'_, AppState>) -> Result<V
     }))
 }
 
-fn enc(value: &str) -> String {
-    url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
+/// The server's `Response<T>` wrapper: `{data, success, message, status}`.
+/// `message` is the human sentence the server itself returns on failure
+/// (e.g. "This browser sign-in is invalid or expired. Please try
+/// again.") — it is shown to the user verbatim.
+fn server_error_message(text: &str, status: reqwest::StatusCode) -> String {
+    if let Ok(body) = serde_json::from_str::<Value>(text) {
+        if let Some(msg) = body.get("message").and_then(|m| m.as_str()) {
+            if !msg.is_empty() {
+                return msg.to_string();
+            }
+        }
+    }
+    format!("AniStation's server refused the request (HTTP {status})")
 }
 
-/// Build the Google authorization URL (v0.4.2: extracted so it can be
-/// unit-tested — the v0.4.1 URL was correct here, but `open_url` fed
-/// it through `cmd /C start` on Windows, which ate every param after
-/// the first `&` and Google answered "response_type missing").
-fn build_auth_url(redirect_uri: &str, challenge: &str, state: &str) -> String {
-    format!(
-        "{GOOGLE_AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=select_account",
-        enc(GOOGLE_CLIENT_ID),
-        enc(redirect_uri),
-        enc("openid email profile"),
-        enc(challenge),
-        enc(state),
-    )
+/// A JSON POST to the AniStation API with the signed X-headers, like
+/// every other call in this module.
+fn authed_json(api: &ApiClient, path: &str, body: Value) -> reqwest::RequestBuilder {
+    let (session, req_id, time, req_proof) = api.signed_headers();
+    api.client
+        .post(format!("{API_BASE}{path}"))
+        .header("User-Agent", APP_USER_AGENT)
+        .header("X-AniStation-Session", session)
+        .header("X-AniStation-Time", time)
+        .header("X-AniStation-Request", req_id)
+        .header("X-AniStation-Proof", req_proof)
+        .json(&body)
 }
 
-/// Start Google sign-in: PKCE + localhost redirect listener + system
-/// browser. Returns `{ url, port }`. The frontend polls
-/// `auth_google_status` for the code.
+/// Parse the browser callback the user pastes (or the OS hands back via
+/// the deep link) into `(state, ticket)`.
 ///
-/// NOTE (v0.4.2, proven): Google rejects this flow's redirect URI
-/// (`http://127.0.0.1:<port>`) with `redirect_uri_mismatch` — the APK's
-/// web client ID only accepts its registered URIs, and the real
-/// callback (`https://anistation.top/oauth/google/return`) belongs to
-/// AniStation's server. The flow is still attempted honestly (the
-/// browser shows Google's own error), and the frontend explains the
-/// block and offers the local account instead. A stale flow left over
-/// from a failed attempt is cancelled here first, so a retry works.
+/// Accepted forms — all carry the same `#<state>.<ticket>` fragment the
+/// real app parses with the regex `([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})`
+/// (`Lx93` via `Lvq9.T`):
+/// * `com.anistation.android://oauth/google#<state>.<ticket>`
+/// * `https://open.anistation.top/oauth/google/return#<state>.<ticket>`
+/// * a bare `<state>.<ticket>` fragment (copied from the address bar)
+fn parse_browser_callback(input: &str) -> Result<(String, String), String> {
+    let input = input.trim();
+    // The fragment is everything after the first '#'; a bare fragment
+    // has no '#' at all. Anything before it is ignored (scheme/host
+    // are not validated — the state check below is the real gate).
+    let fragment = match input.find('#') {
+        Some(idx) => &input[idx + 1..],
+        None => input,
+    };
+    let (state, ticket) = fragment
+        .split_once('.')
+        .ok_or_else(|| "that link has no sign-in result in it — it should look like …/oauth/google#<state>.<ticket>".to_string())?;
+    let is_token = |s: &str| {
+        s.len() == 43
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    if !is_token(state) || !is_token(ticket) {
+        return Err("that link doesn't look like a sign-in result — it should end with #<43 characters>.<43 characters>".to_string());
+    }
+    Ok((state.to_string(), ticket.to_string()))
+}
+
+/// Start Google sign-in the way the real app does it (v0.4.3): PKCE +
+/// the app's own server, NOT a localhost redirect.
+///
+/// 1. Generate a PKCE verifier + challenge.
+/// 2. `POST /oauth/google/start {"challenge": ...}` → the server
+///    returns `{state, authorizationUrl}` (a Google URL whose
+///    redirect_uri is the server's own
+///    `https://open.anistation.top/oauth/google/callback`).
+/// 3. Remember `{state, verifier}` (memory + disk, so a second
+///    instance launched by the deep link can finish) and open the
+///    authorization URL in the system browser.
+///
+/// Returns `{ url, state }`. The frontend shows the wait screen with
+/// the paste box; completion arrives either via the deep link (the
+/// browser's "Open AniStation" link) or via the pasted callback URL —
+/// both go through `auth_google_exchange`.
 #[tauri::command]
 pub async fn auth_google_start(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
+    // A stale attempt from a failed run must not block a retry.
     {
-        // Cancel any stale flow (e.g. the browser errored and never
-        // redirected back) instead of refusing the retry.
         let mut guard = state.auth.google.lock().await;
-        if guard.pending.is_some() {
-            if let Some(handle) = guard.task.take() {
-                handle.abort();
-            }
-            guard.pending = None;
-            guard.result = None;
-            guard.code_delivered = false;
-        }
+        guard.attempt = None;
+        guard.deep_link = None;
+        guard.deep_link_delivered = false;
     }
+    clear_attempt_file(&app);
     let verifier = pkce_verifier();
     let challenge = pkce_challenge(&verifier);
-    let flow_state = uuid::Uuid::new_v4().to_string();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|e| format!("could not bind localhost redirect listener: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}");
+    let resp = authed_json(
+        &state.api,
+        GOOGLE_START_PATH,
+        json!({ "challenge": challenge }),
+    )
+    .send()
+    .await
+    .map_err(|e| format!("could not reach AniStation's server to start Google sign-in: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(server_error_message(&text, status));
+    }
+    let body: Value = serde_json::from_str(&text).map_err(|_| {
+        "AniStation's server answered with something unexpected — try again.".to_string()
+    })?;
+    let data = body.get("data").cloned().unwrap_or(Value::Null);
+    let server_state = data
+        .get("state")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let authorization_url = data
+        .get("authorizationUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if server_state.is_empty() || authorization_url.is_empty() {
+        return Err("AniStation's server started the sign-in but sent back an incomplete answer — try again.".to_string());
+    }
+    let attempt = BrowserAttempt {
+        state: server_state.clone(),
+        verifier,
+        started_at: chrono::Utc::now().timestamp(),
+    };
     {
         let mut guard = state.auth.google.lock().await;
-        guard.pending = Some(PendingFlow {
-            verifier: verifier.clone(),
-            redirect_uri: redirect_uri.clone(),
-        });
-        guard.result = None;
-        guard.code_delivered = false;
+        guard.attempt = Some(attempt.clone());
     }
-    // Accept exactly ONE callback connection, record code/error, then
-    // stop listening (the listener is dropped when this task ends).
-    // The JoinHandle is kept so auth_google_cancel can abort it.
-    let task_app = app.clone();
-    let expected_state = flow_state.clone();
-    let handle = tauri::async_runtime::spawn(async move {
-        let outcome = accept_google_callback(listener, &expected_state).await;
-        let state = task_app.state::<AppState>();
-        let mut guard = state.auth.google.lock().await;
-        guard.result = Some(outcome);
-    });
-    {
-        let mut guard = state.auth.google.lock().await;
-        guard.task = Some(handle);
-    }
-    let url = build_auth_url(&redirect_uri, &challenge, &flow_state);
-    // Best effort: if the browser cannot be opened the frontend still
-    // has the URL to show/copy.
-    if let Err(e) = crate::api::open_url(app, url.clone()).await {
+    persist_attempt(&app, &attempt);
+    // Best effort: let the browser hand the callback back to us.
+    register_browser_protocol();
+    if let Err(e) = crate::api::open_url(app, authorization_url.clone()).await {
         crate::log_msg(&format!(
             "[anistation] could not open browser for Google sign-in: {e}"
         ));
     }
-    Ok(json!({ "url": url, "port": port }))
+    Ok(json!({ "url": authorization_url, "state": server_state }))
 }
 
-async fn accept_google_callback(
-    listener: tokio::net::TcpListener,
-    expected_state: &str,
-) -> Result<String, String> {
-    let (mut stream, _) = listener
-        .accept()
-        .await
-        .map_err(|e| format!("callback listener failed: {e}"))?;
-    let mut buf = Vec::with_capacity(4096);
-    let mut chunk = [0u8; 4096];
-    loop {
-        let n = stream.read(&mut chunk).await.map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() > 16_384 {
-            break;
-        }
-    }
-    let head = String::from_utf8_lossy(&buf);
-    let request_line = head.lines().next().unwrap_or("");
-    let target = request_line.split_whitespace().nth(1).unwrap_or("");
-    let parsed = url::Url::parse(&format!("http://127.0.0.1{target}"))
-        .map_err(|e| format!("bad callback URL: {e}"))?;
-    let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
-    // Always answer the browser window, success or failure.
-    let (page_title, page_text) = if params.contains_key("code") {
-        (
-            "Sign-in complete",
-            "You can close this window and return to AniStation.",
-        )
-    } else {
-        (
-            "Sign-in failed",
-            "No authorization code was received. You can close this window.",
-        )
-    };
-    let body = format!(
-        "<!doctype html><html><body style=\"font-family:sans-serif;text-align:center;padding-top:20vh\"><h2>{page_title}</h2><p>{page_text}</p></body></html>"
-    );
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        body.len(),
-        body
-    );
-    let _ = stream.write_all(response.as_bytes()).await;
-    let _ = stream.flush().await;
-    if let Some(err) = params.get("error") {
-        return Err(format!(
-            "Google sign-in error: {err}{}",
-            params
-                .get("error_description")
-                .map(|d| format!(" — {d}"))
-                .unwrap_or_default()
-        ));
-    }
-    let code = params
-        .get("code")
-        .cloned()
-        .ok_or_else(|| "callback had no authorization code".to_string())?;
-    let got_state = params.get("state").cloned().unwrap_or_default();
-    if got_state != expected_state {
-        return Err("callback state mismatch".to_string());
-    }
-    Ok(code)
-}
-
-/// Cancel a Google sign-in flow in progress: aborts the localhost
-/// callback listener and clears the pending state, so a fresh attempt
-/// can start. Without this, a flow whose browser errored (Google
-/// shows the error page and never redirects back) left `pending` set
-/// and every retry answered "already in progress". The frontend calls
-/// this from Cancel, from the timeout, and when showing the fail panel.
+/// Cancel a Google sign-in flow in progress: forgets the stored
+/// attempt (memory + disk) so a fresh attempt can start. The frontend
+/// calls this from Cancel, from the timeout, and on the error path.
 #[tauri::command]
-pub async fn auth_google_cancel(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn auth_google_cancel(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let mut guard = state.auth.google.lock().await;
-    if let Some(handle) = guard.task.take() {
-        handle.abort();
-    }
-    guard.pending = None;
-    guard.result = None;
-    guard.code_delivered = false;
+    guard.attempt = None;
+    guard.deep_link = None;
+    guard.deep_link_delivered = false;
+    clear_attempt_file(&app);
     Ok(())
 }
 
-/// Poll the Google flow: `{ status: "pending"|"code"|"error"|"idle",
-/// code?, error? }`. A "code" is delivered ONCE, then status reads
-/// "idle" (the verifier is kept for `auth_google_exchange`).
+/// Poll the Google flow: `{ status: "pending"|"code"|"idle" }`.
+///
+/// * `"code"` — the OS launched this process with the callback URL
+///   (`com.anistation.android://oauth/google#state.ticket`), delivered
+///   ONCE as `code`; the frontend completes it via
+///   `auth_google_exchange`. (A second instance launched by the
+///   protocol handler boots straight into this.)
+/// * `"pending"` — an attempt is in flight, still waiting for the
+///   browser (or for the user to paste the callback link).
+/// * `"idle"` — no attempt in flight.
 #[tauri::command]
-pub async fn auth_google_status(state: State<'_, AppState>) -> Result<Value, String> {
+pub async fn auth_google_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
     let mut guard = state.auth.google.lock().await;
-    if let Some(result) = guard.result.take() {
-        return Ok(match result {
-            Ok(code) => {
-                guard.code_delivered = true;
-                json!({ "status": "code", "code": code })
+    // A deep link that arrived as a launch argument.
+    if !guard.deep_link_delivered {
+        if guard.deep_link.is_none() {
+            guard.deep_link = take_launch_deep_link();
+        }
+        if let Some(url) = guard.deep_link.clone() {
+            // Only deliver it when it parses AND an attempt exists to
+            // check it against (memory or the persisted file).
+            let attempt = match &guard.attempt {
+                Some(a) => Some(a.clone()),
+                None => load_attempt_file(&app),
+            };
+            if attempt.is_some() && parse_browser_callback(&url).is_ok() {
+                guard.deep_link_delivered = true;
+                if guard.attempt.is_none() {
+                    guard.attempt = attempt;
+                }
+                return Ok(json!({ "status": "code", "code": url }));
             }
-            Err(err) => json!({ "status": "error", "error": err }),
-        });
+        }
     }
-    if guard.pending.is_some() && !guard.code_delivered {
+    if guard.attempt.is_some() || load_attempt_file(&app).is_some() {
         Ok(json!({ "status": "pending" }))
     } else {
         Ok(json!({ "status": "idle" }))
     }
 }
 
-/// Exchange the authorization code at Google. There is NO client secret
-/// (the APK has none — the app's server holds it), so Google is
-/// expected to answer `invalid_client`/`unauthorized_client`; that
-/// error is returned verbatim as `{ ok: false, error }`. On the
-/// (unexpected) success path the profile is fetched from userinfo and
-/// returned with the access token (the token is NOT stored server-side;
-/// the frontend keeps it locally if it needs revoke).
+/// Complete Google sign-in with the callback the browser produced.
+///
+/// `code` is the callback URL / fragment — pasted by the user from the
+/// browser's "Return to AniStation" page, or delivered by the deep
+/// link: `com.anistation.android://oauth/google#<state>.<ticket>`
+/// (also accepts the https return URL or a bare `<state>.<ticket>`).
+///
+/// The fragment's `state` must equal the stored attempt's state (the
+/// real app does the same check in `Le50`); then
+/// `POST /oauth/google/complete {state, ticket, verifier, timezone}`
+/// exchanges the ticket for an AniStation session, and
+/// `GET /users/me` fetches the profile. Returns
+/// `{ ok: true, profile: {name, email, picture, username},
+///   accessToken, refreshToken, userId }`, or `{ ok: false, error }`
+/// with the server's own message. Nothing is faked: a bad/expired
+/// ticket fails here with the server's words.
 #[tauri::command]
 pub async fn auth_google_exchange(
+    app: AppHandle,
     state: State<'_, AppState>,
     code: String,
 ) -> Result<Value, String> {
-    let pending = {
+    let attempt = {
         let mut guard = state.auth.google.lock().await;
-        guard.task.take();
-        guard.pending.take()
+        let attempt = match guard.attempt.take() {
+            Some(a) => Some(a),
+            None => load_attempt_file(&app),
+        };
+        guard.deep_link = None;
+        guard.deep_link_delivered = false;
+        attempt
     };
-    let Some(flow) = pending else {
+    let Some(attempt) = attempt else {
         return Ok(json!({
             "ok": false,
-            "error": "no Google sign-in flow in progress — call auth_google_start first",
+            "error": "no Google sign-in was started — press \"Sign in with Google\" first, then paste the link from the browser.",
         }));
     };
-    let resp = exchange_code(&state.api, &code, &flow).await;
-    match resp {
-        Ok(value) => Ok(value),
-        Err(err) => Ok(json!({ "ok": false, "error": err })),
-    }
-}
-
-async fn exchange_code(api: &ApiClient, code: &str, flow: &PendingFlow) -> Result<Value, String> {
-    let resp = api
-        .client
-        .post(GOOGLE_TOKEN_URL)
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("client_id", GOOGLE_CLIENT_ID),
-            ("code_verifier", flow.verifier.as_str()),
-            ("redirect_uri", flow.redirect_uri.as_str()),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("token request failed: {e}"))?;
-    let status = resp.status();
-    let body: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("token response was not JSON: {e}"))?;
-    if !status.is_success() {
-        let err = body
-            .get("error_description")
-            .or_else(|| body.get("error"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        return Err(if err.is_empty() {
-            format!("Google token exchange failed: HTTP {status}")
-        } else {
-            err
-        });
-    }
-    let Some(access_token) = body.get("access_token").and_then(|v| v.as_str()) else {
-        return Err("Google token response had no access_token".to_string());
+    // The attempt is single-use: clear it now, whatever happens next.
+    clear_attempt_file(&app);
+    let (cb_state, ticket) = match parse_browser_callback(&code) {
+        Ok(pair) => pair,
+        Err(err) => return Ok(json!({ "ok": false, "error": err })),
     };
-    let access_token = access_token.to_string();
-    let profile_resp = api
-        .client
-        .get(GOOGLE_USERINFO_URL)
-        .bearer_auth(&access_token)
-        .send()
-        .await
-        .map_err(|e| format!("userinfo request failed: {e}"))?;
-    if !profile_resp.status().is_success() {
-        return Err(format!(
-            "token exchange succeeded but userinfo failed: HTTP {}",
-            profile_resp.status()
-        ));
+    if cb_state != attempt.state {
+        return Ok(json!({
+            "ok": false,
+            "error": "that link is from a different sign-in attempt — start Google sign-in again and use the fresh link.",
+        }));
     }
-    let profile: Value = profile_resp
-        .json()
-        .await
-        .map_err(|e| format!("userinfo was not JSON: {e}"))?;
+    let resp = authed_json(
+        &state.api,
+        GOOGLE_COMPLETE_PATH,
+        json!({
+            "state": attempt.state,
+            "ticket": ticket,
+            "verifier": attempt.verifier,
+            "timezone": system_timezone_id(),
+        }),
+    )
+    .send()
+    .await;
+    let resp = match resp {
+        Ok(r) => r,
+        Err(e) => {
+            return Ok(
+                json!({ "ok": false, "error": format!("could not reach AniStation's server to finish the sign-in: {e}") }),
+            );
+        }
+    };
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Ok(json!({ "ok": false, "error": server_error_message(&text, status) }));
+    }
+    let body: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => {
+            return Ok(
+                json!({ "ok": false, "error": "AniStation's server finished the sign-in but sent back an unexpected answer — try again." }),
+            );
+        }
+    };
+    let data = body.get("data").cloned().unwrap_or(Value::Null);
+    let access_token = data
+        .get("accessToken")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let refresh_token = data
+        .get("refreshToken")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let user_id = data
+        .get("userId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if access_token.is_empty() {
+        return Ok(
+            json!({ "ok": false, "error": "AniStation's server finished the sign-in but sent back no session — try again." }),
+        );
+    }
+    // The profile lives behind /users/me (Bearer access token).
+    let (session, req_id, time, req_proof) = state.api.signed_headers();
+    let me = state
+        .api
+        .client
+        .get(format!("{API_BASE}{GOOGLE_ME_PATH}"))
+        .header("User-Agent", APP_USER_AGENT)
+        .header("Authorization", format!("Bearer {access_token}"))
+        .header("X-AniStation-Session", session)
+        .header("X-AniStation-Time", time)
+        .header("X-AniStation-Request", req_id)
+        .header("X-AniStation-Proof", req_proof)
+        .send()
+        .await;
+    let (name, email, picture, username) = match me {
+        Ok(r) if r.status().is_success() => {
+            let text = r.text().await.unwrap_or_default();
+            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            let user = body.get("data").cloned().unwrap_or(Value::Null);
+            (
+                user.get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                user.get("email")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                user.get("profileImage")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                user.get("username")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            )
+        }
+        _ => (String::new(), String::new(), String::new(), String::new()),
+    };
     Ok(json!({
         "ok": true,
         "profile": {
-            "name": profile.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-            "email": profile.get("email").and_then(|v| v.as_str()).unwrap_or(""),
-            "picture": profile.get("picture").and_then(|v| v.as_str()).unwrap_or(""),
+            "name": name,
+            "email": email,
+            "picture": picture,
+            "username": username,
         },
         "accessToken": access_token,
+        "refreshToken": refresh_token,
+        "userId": user_id,
     }))
 }
 
-/// Revoke a Google token (best effort). `{ ok: bool }`.
+/// Revoke a Google token at Google (best effort). `{ ok: bool }`.
+/// NOTE (v0.4.3): the server browser flow produces an *AniStation*
+/// session, not a Google token — there is no known server endpoint
+/// that revokes it, so signing out is local-only (the stored account
+/// is cleared) and this command only ever revokes a real Google token
+/// if one is handed to it.
 #[tauri::command]
 pub async fn auth_google_revoke(
     state: State<'_, AppState>,
@@ -810,42 +1125,83 @@ mod tests {
     }
 
     #[test]
-    fn auth_url_has_every_required_param() {
-        // v0.4.2 regression test: the URL must carry response_type=code
-        // and every other param Google requires — the user's PC error
-        // ("Required parameter is missing: response_type") was the URL
-        // being truncated by `cmd /C start`, not this construction,
-        // but this test pins the construction itself.
-        let url = build_auth_url(
-            "http://127.0.0.1:8765",
-            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-            "test-state",
+    fn browser_callback_parses_all_forms() {
+        // v0.4.3: the callback the browser produces carries the result
+        // in the URL fragment `#<state>.<ticket>` (43 chars each — the
+        // same shape the app's `Lvq9.T` regex requires). All three
+        // forms the user can paste (or the OS can hand back) must parse
+        // to the same pair. Uses the real state/ticket shape from the
+        // live probe of /oauth/google/callback (fake code).
+        let state = "QpKd3Wmp-IjvpxyjUslvEQZAI82jO58-mjlNJxpYHi4";
+        let ticket = "9JDpvZOCACZHiXfeUjtNNsgA1_kYZdNUH7ALP0j5n1M";
+        let expected = (state.to_string(), ticket.to_string());
+        assert_eq!(
+            parse_browser_callback(&format!(
+                "com.anistation.android://oauth/google#{state}.{ticket}"
+            ))
+            .unwrap(),
+            expected
         );
-        assert!(url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
-        for param in [
-            "client_id=801867429014-7q3lgpp400ld4prjhlqm7hdma62eqsip.apps.googleusercontent.com",
-            "redirect_uri=http%3A%2F%2F127.0.0.1%3A8765",
-            "response_type=code",
-            "scope=openid+email+profile",
-            "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-            "code_challenge_method=S256",
-            "state=test-state",
-            "access_type=offline",
-            "prompt=select_account",
-        ] {
-            assert!(url.contains(param), "auth URL is missing {param}");
+        assert_eq!(
+            parse_browser_callback(&format!(
+                "https://open.anistation.top/oauth/google/return#{state}.{ticket}"
+            ))
+            .unwrap(),
+            expected
+        );
+        assert_eq!(
+            parse_browser_callback(&format!("{state}.{ticket}")).unwrap(),
+            expected
+        );
+        // Rejects: no fragment, short parts, illegal chars, wrong shape.
+        assert!(parse_browser_callback("com.anistation.android://oauth/google").is_err());
+        assert!(parse_browser_callback("https://open.anistation.top/oauth/google/return").is_err());
+        assert!(parse_browser_callback("short.ticket").is_err());
+        assert!(parse_browser_callback(&format!("{state}.short")).is_err());
+        assert!(parse_browser_callback(&format!("{state}.{ticket}extra")).is_err());
+        assert!(parse_browser_callback(&format!("{}.{}", "A".repeat(43), "B".repeat(42))).is_err());
+        // A Google code (slashes, wrong length) must not parse as a ticket.
+        assert!(parse_browser_callback("4/0AeaYSH1234567890abcdefghij").is_err());
+    }
+
+    #[test]
+    fn browser_flow_request_shapes() {
+        // v0.4.3: the exact JSON the server expects at each step
+        // (field names from the APK's kotlinx serializers:
+        // GoogleBrowserStartRequest{challenge},
+        // GoogleBrowserCompleteRequest{state, ticket, verifier, timezone}).
+        let start = json!({ "challenge": "V-hycsPlrR-_FvE-0S1YNqvWhR3de5E655blZo7SYeo" });
+        assert_eq!(start["challenge"].as_str().unwrap().len(), 43);
+        let complete = json!({
+            "state": "QpKd3Wmp-IjvpxyjUslvEQZAI82jO58-mjlNJxpYHi4",
+            "ticket": "9JDpvZOCACZHiXfeUjtNNsgA1_kYZdNUH7ALP0j5n1M",
+            "verifier": "zSEiSow6eCVHkSxN0yl2kVe5arJ7Z-zbcwvmmyfkChw",
+            "timezone": "Asia/Dhaka",
+        });
+        for key in ["state", "ticket", "verifier", "timezone"] {
+            assert!(complete.get(key).is_some(), "complete body needs {key}");
         }
-        // No raw `&` inside a value, and the query parses back cleanly.
-        let parsed = url::Url::parse(&url).expect("auth URL parses");
-        let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(
-            params.get("response_type").map(String::as_str),
-            Some("code")
+        // The server's error message surfaces verbatim.
+        let err = server_error_message(
+            r#"{"data":null,"success":false,"message":"This browser sign-in is invalid or expired. Please try again.","status":"BAD_REQUEST"}"#,
+            reqwest::StatusCode::BAD_REQUEST,
         );
         assert_eq!(
-            params.get("redirect_uri").map(String::as_str),
-            Some("http://127.0.0.1:8765")
+            err,
+            "This browser sign-in is invalid or expired. Please try again."
         );
+        // And the callback/return URLs the flow uses are the server's,
+        // not localhost and not anistation.top (v0.4.2's wrong host).
+        assert_eq!(
+            GOOGLE_CALLBACK_URL,
+            "https://open.anistation.top/oauth/google/callback"
+        );
+        assert_eq!(
+            GOOGLE_RETURN_URL,
+            "https://open.anistation.top/oauth/google/return"
+        );
+        assert!(GOOGLE_RETURN_URL.starts_with("https://open.anistation.top/"));
+        assert!(!GOOGLE_RETURN_URL.starts_with("https://anistation.top/")); // v0.4.2's wrong host
     }
 
     #[test]

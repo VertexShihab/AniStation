@@ -9,29 +9,38 @@
 <script src="vendor/hls.min.js"></script>
 </head>
 <body>
-<!-- Frameless window (v0.3.0): the app draws its own titlebar, YouTube
-     Music-style (v0.4.2): hamburger + AniStation logo in the bar, then
-     back / forward / refresh, CENTERED search, avatar, min / max / close.
-     Drag (v0.4.2): the whole bar is a drag region EXCEPT the interactive
-     controls themselves. v0.4.0 marked the search + right containers
-     non-draggable, which left almost no grabbable pixels — that is why
-     the window could not be moved on a real PC. -->
-<header id="titlebar" data-tauri-drag-region>
-  <button id="menuBtn" class="tb-btn" data-tauri-drag-region="false" title="Menu" aria-label="Menu"><span data-ico="menu"></span></button>
+<!-- Frameless window (v0.3.0): the app draws its own titlebar.
+     ytm-rs rebuild: 64px bar copied from the real ytm-rs app —
+     hamburger, AniStation logo / wordmark, back / forward / refresh,
+     search pill, avatar, window controls flush in the bar at the
+     top right (no notch — straight edge, bar wash underneath).
+     The v0.4.4 left-brand layout is SUPERSEDED by this rebuild.
+     Drag (v0.4.2, JS-only like the auth screen): the pointerdown
+     handler in app.js calls startDragging(). There is deliberately
+     NO data-tauri-drag-region on this header — the native attribute
+     raced the window buttons (a mousedown on maximize/restore also
+     started a native drag, which un-maximized the window before the
+     click's toggleMaximize ran) and the double-click toggle. The
+     interactive children keep data-tauri-drag-region="false" so the
+     exclusion still holds if the attribute ever comes back. -->
+<header id="titlebar">
+  <button id="menuBtn" class="tb-btn" data-tauri-drag-region="false" title="Menu" aria-label="Menu"><svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="0" y1="1" x2="16" y2="1"/><line x1="0" y1="6" x2="16" y2="6"/><line x1="0" y1="11" x2="16" y2="11"/></svg></button>
   <div class="tb-brand" id="brand" data-tauri-drag-region="false"><img class="logo-img" src="assets/icon.png" alt=""><span class="logo-word">AniStation</span></div>
   <button id="backBtn" class="tb-btn" data-tauri-drag-region="false" title="Back (Alt+Left)" aria-label="Back"><span data-ico="chevronLeft"></span></button>
   <button id="fwdBtn" class="tb-btn" data-tauri-drag-region="false" title="Forward" aria-label="Forward"><span data-ico="chevronRight"></span></button>
   <button id="refreshBtn" class="tb-btn" data-tauri-drag-region="false" title="Refresh (Ctrl+R)" aria-label="Refresh"><span data-ico="refresh"></span></button>
   <div class="tb-search side-search">
-    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off" aria-label="Search anime" data-tauri-drag-region="false">
+    <span class="tb-search-ico" data-ico="search"></span>
+    <input id="searchInput" type="text" placeholder="Search anime..." autocomplete="off" aria-label="Search anime" data-tauri-drag-region="false">
     <div id="suggestBox" class="suggest hidden" data-tauri-drag-region="false"></div>
   </div>
+  <div class="tb-spacer"></div>
   <div class="tb-right">
-    <button id="tbAvatarBtn" class="tb-avatar" title="Your profile" aria-label="Your profile"><span id="tbAvatar"></span></button>
+    <button id="tbAvatarBtn" class="tb-avatar" data-tauri-drag-region="false" title="Your profile" aria-label="Your profile"><span id="tbAvatar"></span></button>
     <div class="tb-win">
-      <button id="winMin" class="win-btn" title="Minimize" aria-label="Minimize"></button>
-      <button id="winMax" class="win-btn" title="Maximize" aria-label="Maximize"></button>
-      <button id="winClose" class="win-btn win-close" title="Close" aria-label="Close"></button>
+      <button id="winMin" class="win-btn" data-tauri-drag-region="false" title="Minimize" aria-label="Minimize"></button>
+      <button id="winMax" class="win-btn" data-tauri-drag-region="false" title="Maximize" aria-label="Maximize"></button>
+      <button id="winClose" class="win-btn win-close" data-tauri-drag-region="false" title="Close" aria-label="Close"></button>
     </div>
   </div>
 </header>
@@ -57,7 +66,7 @@
     </div>
     <div class="side-foot">
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation Desktop v0.4.2</div>
+      <div class="side-version">AniStation Desktop v0.4.4</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -255,7 +264,7 @@
       <button id="authGoogle" class="btn pill white block auth-btn"><span class="g-mark" data-ico="google"></span> Sign in with Google</button>
       <button id="authCreate" class="btn pill block auth-btn">Create account</button>
       <button id="authGuest" class="link-btn auth-guest">Continue as guest</button>
-      <p class="muted small auth-note">Accounts are stored on this device. Google sign-in opens your browser; the desktop app cannot finish the server part of Google sign-in on its own — if it can't complete, your local account is ready instead.</p>
+      <p class="muted small auth-note">Accounts are stored on this device. Google sign-in opens your browser and finishes through AniStation's server — sign in there, then come back here (the app opens on its own, or paste the return link if it doesn't). If it can't complete, your local account is ready instead.</p>
     </div>
     <div id="authCreateForm" class="hidden">
       <label class="field"><span>Display name</span><input id="acName" placeholder="e.g. Shihab"></label>
