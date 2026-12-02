@@ -32,6 +32,7 @@ the latest. Full per-version detail is in git history, not here.
 ## Build runs
 
 - v0.4.9: Actions run 46950924515 (tag push auto-triggered)
+- v0.5.0: Actions run 46961650637 (tag push auto-triggered)
 
 ## Build on Windows
 
