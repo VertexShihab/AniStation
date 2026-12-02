@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.0 — My List, Watch History, Downloads.
+/* AniStation v0.4.0 — My List, Watch History, Downloads.
  * My List: poster grid + status filter chips (Watching / Plan to watch /
  * Completed / On hold / Dropped / Rewatching); each item keeps its status
  * (change it from the card's status menu). Watch History: full list,

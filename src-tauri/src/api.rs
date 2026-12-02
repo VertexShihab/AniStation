@@ -378,37 +378,74 @@ pub async fn proxy_base(state: State<'_, AppState>) -> Result<String, String> {
         .ok_or_else(|| "HLS proxy is not running".to_string())
 }
 
-/// Open an external URL (AniList/MAL pages) in the OS browser.
-#[tauri::command]
-pub async fn open_url(_app: AppHandle, url: String) -> Result<(), String> {
+/// `CREATE_NO_WINDOW` (0x08000000): `CreateProcess` flag so a spawned
+/// helper runs with NO console window. Needed on Windows because the
+/// app itself is a GUI-subsystem binary (`windows_subsystem` in
+/// main.rs): spawning a console-subsystem helper (e.g. `reg.exe`)
+/// without this flag pops a console window over the app for the life
+/// of the helper.
+#[cfg(target_os = "windows")]
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Build a `Command` for a helper process. On Windows the process is
+/// spawned with `CREATE_NO_WINDOW`, so console-subsystem helpers
+/// never flash a console window over the app.
+///
+/// v0.4.5 diagnosis of the user's "CMD popup" when starting Google
+/// sign-in: the flash was NOT the browser open — `rundll32.exe` is a
+/// GUI-subsystem binary and never creates a console. It was the three
+/// `reg.exe` spawns in `auth::register_browser_protocol` (a
+/// console-subsystem binary, spawned without this flag) running just
+/// before the browser opened. Both paths now use this helper anyway,
+/// belt and braces.
+pub(crate) fn quiet_command(program: &str) -> std::process::Command {
     #[cfg(target_os = "windows")]
     {
-        // v0.4.2: NEVER route a URL through `cmd /C start` — cmd splits
-        // the command line on `&`, so every OAuth query param after the
-        // first `&` was eaten and Google saw only `?client_id=...`
-        // ("Required parameter is missing: response_type", the exact
-        // error the user hit on his PC). rundll32 takes the URL as one
-        // argv element, so `&` survives intact. This also fixes every
-        // other open_url call with query params (revoke, tracker pages).
-        std::process::Command::new("rundll32")
-            .args(["url.dll,FileProtocolHandler", &url])
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new(program);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new(program)
+    }
+}
+
+/// The OS command that opens `url` in the system browser. Factored
+/// out of `open_url` so tests can prove the URL is passed whole: as
+/// ONE argv element, so `&` in OAuth query strings survives intact
+/// (the v0.4.2 lesson — NEVER route a URL through `cmd /C start`:
+/// cmd splits the command line on `&`, and Google saw only
+/// `?client_id=...`).
+fn browser_open_command(url: &str) -> std::process::Command {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = quiet_command("rundll32");
+        cmd.args(["url.dll,FileProtocolHandler", url]);
+        cmd
     }
     #[cfg(target_os = "linux")]
     {
-        std::process::Command::new("xdg-open")
-            .arg(&url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let mut cmd = quiet_command("xdg-open");
+        cmd.arg(url);
+        cmd
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg(&url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let mut cmd = quiet_command("open");
+        cmd.arg(url);
+        cmd
     }
+}
+
+/// Open an external URL (AniList/MAL pages, Google sign-in) in the OS
+/// browser, with no console flash on Windows (see `quiet_command`).
+#[tauri::command]
+pub async fn open_url(_app: AppHandle, url: String) -> Result<(), String> {
+    browser_open_command(&url)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -468,5 +505,50 @@ mod tests {
             .expect("recent[]");
         assert!(!recent.is_empty(), "home has recent items");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn browser_open_command_keeps_url_whole() {
+        // A Google authorization URL: several `&`-separated query
+        // params. It must reach the opener as ONE argv element — if
+        // it were split on `&`, Google would see only the first
+        // param (the v0.4.2 `cmd /C start` failure). The command is
+        // built, never spawned, so this test opens no browser.
+        let url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&response_type=code&scope=openid";
+        let cmd = browser_open_command(url);
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args.last().unwrap(), url, "URL arrives as one argument");
+        assert!(
+            args.iter().any(|a| a.contains('&')),
+            "the &-separated params are intact"
+        );
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(cmd.get_program().to_string_lossy(), "rundll32");
+            assert_eq!(args[0], "url.dll,FileProtocolHandler");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(cmd.get_program().to_string_lossy(), "xdg-open");
+            assert_eq!(args.len(), 1);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(cmd.get_program().to_string_lossy(), "open");
+            assert_eq!(args.len(), 1);
+        }
+    }
+
+    /// Win32 `CREATE_NO_WINDOW` = 0x08000000. The no-console spawn
+    /// (`quiet_command`, used for `reg.exe` and the browser open)
+    /// depends on this exact value. Windows-only: it cannot run on
+    /// the Linux VM, but the CI build on Windows runs it.
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn create_no_window_flag_value() {
+        assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
     }
 }

@@ -75,15 +75,44 @@
 //!   `https://open.anistation.top/oauth/google/callback`.
 //! * Desktop deep link: the browser's "Open AniStation" link uses the
 //!   `com.anistation.android://` scheme, so the desktop app registers
-//!   that scheme as its protocol handler (best effort, `reg add` on
-//!   Windows / `.desktop` + `xdg-mime` on Linux — no new deps) and
-//!   accepts the callback URL as a launch argument. If the OS hands
-//!   the link back, the flow completes automatically; if not, the
-//!   wait screen offers a paste box for the link (right-click the
-//!   "Open AniStation" link → copy → paste) — same data, same
-//!   completion. The attempt (state + verifier) is persisted to
+//!   that scheme as its protocol handler (runtime: `reg add` on
+//!   Windows / `.desktop` + `xdg-mime` on Linux; install-time: the
+//!   `deep-link` plugin's `desktop.schemes` in `tauri.conf.json`, so
+//!   the NSIS/MSI installer writes the same keys) and accepts the
+//!   callback URL as a launch argument. If the OS hands the link
+//!   back, the flow completes automatically; if not, the wait screen
+//!   offers a paste box for the link (right-click the "Open
+//!   AniStation" link → copy → paste) — same data, same completion.
+//!   The attempt (state + verifier) is persisted to
 //!   `google_browser_attempt.json` so a second instance launched by
 //!   the deep link can finish the flow.
+//! * v0.4.5 findings (user tested v0.4.4 on his PC, 2026-12-02):
+//!   - THE RETURN PAGE NEVER AUTO-NAVIGATES. Re-fetched
+//!     `https://open.anistation.top/oauth/google/return` (688 bytes,
+//!     static): its only script tests the `#state.ticket` hash and
+//!     unhides the "Open AniStation" link. No `setTimeout`, no
+//!     `location.href`, no meta refresh. One click on that link is
+//!     UNAVOIDABLE — it is the server's page, not ours. The wait
+//!     screen now says so outright. Chrome may also ask once whether
+//!     to open the link in the app — tick "Always allow"; that is a
+//!     Chrome behaviour, not something the app controls.
+//!   - THE "CMD POPUP" WAS `reg.exe`, NOT THE BROWSER OPEN. The
+//!     `rundll32` browser open is a GUI-subsystem binary and never
+//!     creates a console; the flash was the three `reg.exe` spawns in
+//!     `register_browser_protocol` (console-subsystem, spawned
+//!     without `CREATE_NO_WINDOW`) running just before the browser
+//!     opened. Fixed: every `reg` spawn goes through
+//!     `crate::api::quiet_command` (`CREATE_NO_WINDOW`), and the
+//!     browser open does too. The URL is still one argv element, so
+//!     `&` survives (v0.4.2 lesson intact).
+//!   - SECOND-INSTANCE HANDOFF. Without the single-instance plugin,
+//!     clicking "Open AniStation" while the app was running launched
+//!     a SECOND window, which completed the sign-in while the first
+//!     window sat on the wait screen until its 120s timeout. v0.4.5
+//!     adds `tauri-plugin-single-instance` (first plugin registered):
+//!     the second process hands its argv to the running app, which
+//!     stashes the callback URL via `note_forwarded_deep_link` and
+//!     the waiting poll completes it in the SAME window.
 //! * What is still NOT possible: nothing server-side is faked, and a
 //!   completed sign-in still needs a real Google sign-in in the
 //!   browser (the ticket is only valid for the Google code the user
@@ -346,6 +375,15 @@ pub(crate) struct GoogleState {
 /// Shared auth state (Google flow). Managed in `AppState`.
 pub struct AuthState {
     pub google: Mutex<GoogleState>,
+    /// A callback URL forwarded by the single-instance plugin when a
+    /// second process was launched with it (the browser's "Open
+    /// AniStation" link while the app is already running). A plain
+    /// `std` mutex on purpose: the single-instance callback is sync,
+    /// so it cannot await the tokio mutex above. Drained by
+    /// `auth_google_status` on the next poll (≤1.5s). If this slot is
+    /// ever poisoned the link is dropped and the paste-box fallback
+    /// still works — never a crash, never a fake sign-in.
+    pub forwarded_deep_link: std::sync::Mutex<Option<String>>,
 }
 
 impl AuthState {
@@ -356,6 +394,20 @@ impl AuthState {
                 deep_link: None,
                 deep_link_delivered: false,
             }),
+            forwarded_deep_link: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Remember a callback URL forwarded by the single-instance
+    /// plugin (sync: the plugin callback cannot await). The URL is
+    /// validated here — anything that is not a `#state.ticket`
+    /// callback is ignored — and picked up by `auth_google_status`.
+    pub(crate) fn note_forwarded_deep_link(&self, url: String) {
+        if parse_browser_callback(&url).is_err() {
+            return;
+        }
+        if let Ok(mut slot) = self.forwarded_deep_link.lock() {
+            *slot = Some(url);
         }
     }
 }
@@ -421,7 +473,7 @@ fn system_timezone_id() -> String {
     }
     #[cfg(target_os = "windows")]
     {
-        if let Ok(out) = std::process::Command::new("reg")
+        if let Ok(out) = crate::api::quiet_command("reg")
             .args([
                 "query",
                 r"HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
@@ -474,7 +526,10 @@ fn register_browser_protocol() {
         let base = format!(r"HKCU\Software\Classes\{BROWSER_CALLBACK_SCHEME}");
         let command = format!("\"{exe}\" \"%1\"");
         let run = |args: &[&str]| {
-            let _ = std::process::Command::new("reg").args(args).output();
+            // `quiet_command`: `reg.exe` is a console-subsystem
+            // binary — without CREATE_NO_WINDOW each spawn flashes a
+            // console window over the app (the v0.4.5 "CMD popup").
+            let _ = crate::api::quiet_command("reg").args(args).output();
         };
         run(&[
             "add",
@@ -519,7 +574,7 @@ fn register_browser_protocol() {
         };
         let desktop = apps_dir.join("anistation-desktop.desktop");
         let content = format!(
-            "[Desktop Entry]\nName=AniStation Desktop\nExec={} %u\nType=Application\nTerminal=false\nMimeType=x-scheme-handler/com.anistation.android;\n",
+            "[Desktop Entry]\nName=AniStation\nExec={} %u\nType=Application\nTerminal=false\nMimeType=x-scheme-handler/com.anistation.android;\n",
             exe.to_string_lossy()
         );
         if std::fs::create_dir_all(&apps_dir).is_ok() && std::fs::write(&desktop, content).is_ok() {
@@ -867,6 +922,14 @@ pub async fn auth_google_status(
         if guard.deep_link.is_none() {
             guard.deep_link = take_launch_deep_link();
         }
+        if guard.deep_link.is_none() {
+            // A second instance launched by the protocol handler:
+            // the single-instance plugin forwarded its argv to this
+            // running instance (see `note_forwarded_deep_link`).
+            if let Ok(mut slot) = state.auth.forwarded_deep_link.lock() {
+                guard.deep_link = slot.take();
+            }
+        }
         if let Some(url) = guard.deep_link.clone() {
             // Only deliver it when it parses AND an attempt exists to
             // check it against (memory or the persisted file).
@@ -1162,6 +1225,28 @@ mod tests {
         assert!(parse_browser_callback(&format!("{}.{}", "A".repeat(43), "B".repeat(42))).is_err());
         // A Google code (slashes, wrong length) must not parse as a ticket.
         assert!(parse_browser_callback("4/0AeaYSH1234567890abcdefghij").is_err());
+    }
+
+    #[test]
+    fn forwarded_deep_link_slot() {
+        // v0.4.5: the single-instance plugin hands the second
+        // process's argv to the running app; the callback URL is
+        // stashed (sync) and drained by the status poll.
+        let auth = AuthState::new();
+        assert!(auth.forwarded_deep_link.lock().unwrap().is_none());
+        // Garbage is rejected and leaves the slot empty.
+        auth.note_forwarded_deep_link("not a link".to_string());
+        auth.note_forwarded_deep_link("https://example.com/no-fragment".to_string());
+        assert!(auth.forwarded_deep_link.lock().unwrap().is_none());
+        // A real callback URL is kept, verbatim.
+        let state = "QpKd3Wmp-IjvpxyjUslvEQZAI82jO58-mjlNJxpYHi4";
+        let ticket = "9JDpvZOCACZHiXfeUjtNNsgA1_kYZdNUH7ALP0j5n1M";
+        let url = format!("com.anistation.android://oauth/google#{state}.{ticket}");
+        auth.note_forwarded_deep_link(url.clone());
+        assert_eq!(
+            auth.forwarded_deep_link.lock().unwrap().as_deref(),
+            Some(url.as_str())
+        );
     }
 
     #[test]

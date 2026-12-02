@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.0 — core: shell, settings, home, search, schedule.
+/* AniStation v0.4.0 — core: shell, settings, home, search, schedule.
  * All API traffic goes through Rust commands (api_*) so the AniStation
  * headers are attached there. Playback goes through the Rust loopback
  * HLS proxy (see player.js). MyList / history / progress / settings live
@@ -268,17 +268,35 @@ els.menuBtn.onclick = () => {
   store.set("as_sidebar_collapsed", !store.get("as_sidebar_collapsed", false));
   applySidebarCollapsed();
 };
-/* Titlebar avatar: ALWAYS the neutral guest glyph — the titlebar
- * NEVER shows the user's photo (v0.4.0 rule). A signed-in account's
- * photo still shows on the You page / edit profile, which use
- * avatarHtml() directly. */
+/* Avatar (v0.4.5): a signed-in account shows its real photo — the
+ * URL captured from GET /users/me (profileImage) into
+ * settings.profile.avatar at sign-in — in the titlebar AND on the
+ * You page / edit profile, which use avatarHtml() directly. Guest
+ * (signed out, or no photo) keeps the neutral guest glyph; a photo
+ * is never taken from disk and a signed-in photo is never shown
+ * for Guest. The photo loads as a plain <img> straight from its
+ * remote URL (e.g. lh3.googleusercontent.com), so an animated GIF
+ * profile picture keeps animating — nothing downloads, re-encodes
+ * or downscales it. If the photo fails to load, the onerror
+ * fallback swaps it back to the neutral guest glyph. */
 window.avatarHtml = function (src) {
-  if (src) return `<img class="avatar-img" src="${esc(src)}" alt="">`;
+  if (src) return `<img class="avatar-img" src="${esc(src)}" alt="" onerror="window.__avatarImgFallback(this)">`;
   return `<span class="avatar-guest">${ICO.guestAvatar}</span>`;
+};
+/* onerror fallback for avatar <img>s: swap the broken image for the
+ * neutral guest glyph (no retry loop — the span has no onerror). */
+window.__avatarImgFallback = function (img) {
+  if (!img || !img.parentNode) return;
+  const s = document.createElement("span");
+  s.className = "avatar-guest";
+  s.innerHTML = ICO.guestAvatar;
+  img.replaceWith(s);
 };
 window.syncTbAvatar = function () {
   const wrap = els.tbAvatar;
-  if (wrap) wrap.innerHTML = `<span class="avatar-guest">${ICO.user}</span>`;
+  if (!wrap) return;
+  const signedIn = settings.account && settings.account.type !== "guest";
+  wrap.innerHTML = window.avatarHtml ? avatarHtml(signedIn ? (settings.profile?.avatar || "") : "") : "";
 };
 /* Sidebar "My Lists" (v0.3.1, YouTube Music PLAYLISTS section): one row
  * per My List status with a live count from localStorage; clicking opens
@@ -543,6 +561,10 @@ function renderGenreChips() {
 }
 async function loadHome(force) {
   if (window.Player) Player.stopIfPlaying();
+  // Refresh the titlebar avatar on every home load — this is also the
+  // first view shown after sign-in, so the photo appears immediately
+  // instead of waiting for the user to open the You page.
+  if (window.syncTbAvatar) syncTbAvatar();
   showView("view-home");
   els.appbarTitle.textContent = "";
   renderGenreChips();

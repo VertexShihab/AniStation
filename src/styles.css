@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.0 — premium + unslop redesign.
+/* AniStation v0.4.0 — premium + unslop redesign.
  * Design system: DESIGN_SYSTEM.md (single source of truth).
  * Brand: black / white, one red (#FF2D55, progress + primary accents),
  * one green (#22C55E, AIRING). NO purple/indigo gradients, NO blue
@@ -381,7 +381,6 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .p-chrome { transition: opacity .25s; z-index: 6; }
 .p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px;
   padding: 18px 22px; background: linear-gradient(180deg, rgba(0,0,0,.78), transparent); }
-.p-logo { width: 32px; height: 32px; border-radius: 8px; flex: 0 0 auto; }
 .p-title-block { flex: 1; min-width: 0; margin-left: 2px; }
 .p-title { color: #fff; font-size: 17px; font-weight: 700; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
@@ -504,6 +503,20 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .sub-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
   margin-bottom: 14px; box-shadow: var(--card-shadow); }
 .sub-card h3 { margin: 0 0 8px; font-size: 16px; }
+/* --- collapsible keyboard shortcuts on the You → Player settings
+ * page (v0.4.5 follow-up): same collapsed-by-default behaviour as
+ * the player sheet, same localStorage key ("playerKeysOpen"). The
+ * header reads like the other sub-card h3s (16px, theme text). --- */
+.sub-keys-head { display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 0; background: none; border: none; cursor: pointer; text-align: left;
+  color: var(--text); font-size: 16px; font-weight: 700; }
+.sub-keys-head .chev { color: var(--muted); display: inline-flex; transition: transform .18s ease; }
+.sub-keys-head .chev svg { width: 16px; height: 16px; }
+.sub-keys-head[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.sub-keys-head:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 8px; }
+.sub-keys-list { overflow: hidden; max-height: 0; opacity: 0;
+  transition: max-height .2s ease, opacity .18s ease; }
+.sub-keys-list.open { max-height: 600px; opacity: 1; }
 .sub-card p { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 6px 0; }
 .sub-card ul { color: var(--muted); font-size: 14px; line-height: 1.6; padding-left: 20px; }
 .field { display: block; margin: 12px 0; }
@@ -619,9 +632,6 @@ input[type="range"].slider { width: 180px; accent-color: var(--red); }
    YouTube-style home, centered sheets.
    ================================================================ */
 
-/* --- frameless window: titlebar on top, shell fills the rest --- */
-body { display: flex; flex-direction: column; height: 100vh; }
-#shell { height: auto; flex: 1; min-height: 0; }
 /* --- frameless window: titlebar on top, shell fills the rest --- */
 body { display: flex; flex-direction: column; height: 100vh; }
 #shell { height: auto; flex: 1; min-height: 0; }
@@ -746,6 +756,28 @@ html[data-theme="light"] .win-btn:active { background: rgba(0,0,0,.14); }
 #winClose::after { transform: rotate(-45deg); }
 #winClose:hover { background: #e81123; color: #fff; }
 #winClose:active { background: #b80f1d; color: #fff; }
+
+/* --- player mode (v0.4.5): while the popup player is open the main
+ * titlebar stays visible but MINIMAL — only the brand (logo + name)
+ * and the window controls. Hamburger, nav, search and avatar are
+ * hidden; the bar itself is SLIMMER (v0.4.5 follow-up): 48px instead
+ * of the main bar's 64px — the 32px logo and the 24px window buttons
+ * still fit with room to spare, same theme colours, same drag +
+ * window controls from app.js. The main bar stays exactly 64px.
+ * The brand is pointer-inert here: its normal click stops playback
+ * and goes home, which must not happen while playing — and with
+ * pointer-events off the logo area drags the window instead.
+ * The popup is offset below the bar by the player-mode rule in
+ * player.css (top: 48px — must match). Mini player hides the popup,
+ * so the full bar returns. */
+body.player-mode #titlebar { flex: 0 0 48px; height: 48px; min-height: 48px; max-height: 48px; }
+body.player-mode #menuBtn,
+body.player-mode #backBtn,
+body.player-mode #fwdBtn,
+body.player-mode #refreshBtn,
+body.player-mode .tb-search,
+body.player-mode #tbAvatarBtn { display: none; }
+body.player-mode .tb-brand { pointer-events: none; }
 
 /* --- view transitions + hover polish --- */
 .view { animation: viewIn .22s ease; }

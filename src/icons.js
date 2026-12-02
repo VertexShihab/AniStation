@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.0 — ONE consistent premium SVG icon set.
+/* AniStation v0.4.0 — ONE consistent premium SVG icon set.
  * 24x24 viewBox, stroke 1.75, round caps + joins, stroke="currentColor",
  * fill="none" — except heart / flame / star, which are filled when active
  * (heartFill / flameFill / starFill). NO text glyphs anywhere in the UI;

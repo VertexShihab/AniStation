@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.0 — details page.
+/* AniStation v0.4.0 — details page.
  * v0.3.0: the player is a POPUP overlay (player.js), not inline here —
  * Watch / episode rows open the popup. Tabs: Episodes / Watch order /
  * More like this. Characters + Relations rows below the tabs (the
@@ -255,7 +255,7 @@
         <div class="ep-info"><div class="ep-title">Episode ${ep}</div>
         <div class="ep-sub">${currentDetails.duration ? currentDetails.duration + " min" : ""}${watched.includes(ep) ? " · Watched" : ""}</div>
         ${pct > 0 ? `<div class="ep-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
-        <button class="kebab" title="More" aria-label="More options">${ICO.more}</button>`;
+        <button class="kebab" aria-label="More options">${ICO.more}</button>`;
       row.onclick = () => playEpisode(ep);
       row.querySelector(".kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
       elsD.epList.appendChild(row);

@@ -1,4 +1,4 @@
-# AniStation Desktop
+# AniStation
 
 Windows / Linux desktop app for AniStation — a Tauri v2 (Rust) port of the
 AniStation Android app (v3.5.1), rebuilt from the APK analysis, the live
@@ -11,6 +11,22 @@ sub (mimi) played in the popup player, resumed at 3:14 and played to
 same position; time-to-first-frame 5.2 s with the details-page prefetch,
 8.4 s without it. The downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 (v0.2.0) — see `screenshots/` and `BUILD.md`.
+
+**v0.4.5 (2026-12-02):** the app
+is now just **AniStation** everywhere — `productName` is "AniStation"
+(window title, Start menu, uninstall entry, shortcut) and the installers
+will be `AniStation_0.4.5_x64-setup.exe` / `AniStation_0.4.5_x64_en-US.msi`
+(only the GitHub repo name stays `AniStation-Desktop`). Google login: the
+CMD flash is gone (`reg.exe` calls now run with `CREATE_NO_WINDOW`), and
+clicking "Open AniStation" no longer opens a second window — the running
+app completes sign-in in place (single-instance + deep-link plugins; the
+server's Return page never auto-navigates, so that one click stays).
+Profile picture now shows after Google login (GIFs animate) in the title
+bar and You page. Player keeps a minimal title bar (logo + name +
+min/max/close only), and VLC keys arrive: `+`/`-` speed in 0.25x steps
+(0.25x–4x, default 1x), `[`/`]` fine steps, `S` stop, `T` time overlay,
+`V` subtitle cycle. All native tooltip boxes removed. Verified on the VM
+— see `BUILD.md` ("Status: v0.4.5") and `screenshots/v045-*.png`.
 
 **v0.4.4 (2026-12-02):** title bar rebuilt from the REAL ytm-rs app — source
 cloned (`grapedjuice/ytm-rs`) and the running v0.4.0 portable measured on
@@ -96,7 +112,7 @@ controls only, top-right glass settings, unavailable options hidden).
 Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
 `screenshots/v4-a*.png` (app shell) / `screenshots/v4-p*.png` (player).
 
-## Features (v0.4.4)
+## Features (v0.4.5)
 
 - **Dedicated app shell, not a web page:** frameless window with a custom
   64px in-app titlebar rebuilt from the real ytm-rs app's measured spec
@@ -179,7 +195,7 @@ Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
   Backup & Restore (real `.anistationbackup` files, auto-backup settings,
   restore from local file; cloud restore honestly disabled),
   Connected apps (AniList/MAL — Connect opens the username-import flow,
-  sync is local-only, nothing faked as connected), About (version 0.4.4,
+  sync is local-only, nothing faked as connected), About (version 0.4.5,
   privacy/terms, Support → Donate page, Bug report page), Experimental
   settings, Appearance (System / Dark / Light — real premium light
   theme), Check for Updates (update sheet), Player settings,

@@ -1,12 +1,17 @@
-/* AniStation Desktop v0.4.4 — player styles ONLY.
+/* AniStation v0.4.5 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
- * Chrome (top/bottom bars) and the settings panel use the Liquid Glass
- * treatment from DESIGN_SYSTEM.md: blur(24px) saturate(1.4), translucent
- * fill, hairline border. No center overlay controls exist any more —
- * controls live ONLY in the bottom bar. v0.4.1: the settings panel is
- * compact (Android-style rows) and picker rows open a small inline
- * box anchored to the row; no native `title` tooltips (black boxes). */
+ * Chrome (top/bottom bars) is FULLY TRANSPARENT (v0.4.5 follow-up 2):
+ * no blur, no translucent fill, no hairline — the video frame shows
+ * straight through behind the top and bottom bars. The glyphs/text
+ * stay readable with drop-shadows on the glyphs themselves, never a
+ * background behind the bar. The settings panel keeps its Liquid
+ * Glass treatment (blur(24px) saturate(1.4), translucent fill) — it
+ * is a floating panel, not a bar. No center overlay controls exist
+ * any more — controls live ONLY in the bottom bar. v0.4.1: the
+ * settings panel is compact (Android-style rows) and picker rows
+ * open a small inline box anchored to the row; no native `title`
+ * tooltips (black boxes). */
 
 /* --- wrap / video --- */
 #playerSlot { display: none; } /* details-page slot is only a hidden parking spot */
@@ -29,28 +34,38 @@
 #playerWrap.idle .p-chrome { opacity: 0; pointer-events: none; }
 #playerWrap.idle .p-sheet, #playerWrap.idle .p-sheet-backdrop, #playerWrap.idle .p-sheet-pop { opacity: 0; pointer-events: none; }
 
-/* --- chrome: Liquid Glass top + bottom bars --- */
+/* --- chrome: fully transparent top + bottom bars (v0.4.5
+ * follow-up 2) — NO glass, NO black, NO blur: the video frame
+ * shows straight through. The bars themselves stay (same layout,
+ * same controls, same auto-hide); only their fill is gone. The
+ * glyphs/text carry their own drop-shadows so they stay readable
+ * over any frame, bright or dark. --- */
 .p-chrome { transition: opacity .25s; z-index: 6;
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  background: rgba(20,20,22,.72); }
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none; }
 .p-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px;
-  padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  padding: 14px 22px; border-bottom: none; }
 .p-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 22px 18px;
-  border-top: 1px solid var(--line); }
-.p-logo { width: 32px; height: 32px; border-radius: 8px; flex: 0 0 auto; }
+  border-top: none; }
 .p-title-block { flex: 1; min-width: 0; margin-left: 2px; }
 .p-title { color: #fff; font-size: 17px; font-weight: 700; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; }
+  text-overflow: ellipsis; white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0,0,0,.85), 0 0 12px rgba(0,0,0,.55); }
 .p-sub { color: rgba(255,255,255,.72); font-size: 12px; margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0,0,0,.85), 0 0 12px rgba(0,0,0,.55); }
 
-/* --- buttons: SVG only --- */
-.p-btn { background: rgba(0,0,0,.35); border: none; color: #fff; font-size: 20px; width: 44px; height: 44px;
-  border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+/* --- buttons: SVG only, no dark disc behind them (v0.4.5
+ * follow-up 2) — the glyphs float directly over the video with
+ * their own drop-shadow. Hover / fullscreen-on states are light
+ * and transient only. --- */
+.p-btn { background: transparent; border: none; color: #fff; font-size: 20px; width: 44px; height: 44px;
+  border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85); }
 .p-btn:hover { background: rgba(255,255,255,.22); }
 .p-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.p-btn svg { width: 20px; height: 20px; }
+.p-btn svg { width: 20px; height: 20px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.85)); }
 .p-btn.fs-on { background: rgba(255,255,255,.28); }
 .p-btn.p-cc { font-size: 13px; font-weight: 800; letter-spacing: .5px; }
 .p-aspect { width: auto; padding: 0 12px; border-radius: 19px; font-size: 13px; font-weight: 700; }
@@ -64,9 +79,11 @@
 
 /* --- bottom bar: seek + controls --- */
 .p-seek-row { display: flex; align-items: center; gap: 10px; }
-.p-time { color: #eee; font-size: 12px; white-space: nowrap; }
+.p-time { color: #eee; font-size: 12px; white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.5); }
 .p-seek { flex: 1; position: relative; height: 18px; display: flex; align-items: center; cursor: pointer; }
-.p-seek .track { position: relative; width: 100%; height: 5px; background: rgba(255,255,255,.35); border-radius: 3px; }
+.p-seek .track { position: relative; width: 100%; height: 5px; background: rgba(255,255,255,.35); border-radius: 3px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.6); }
 .p-seek .buf { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,255,255,.5); border-radius: 3px; width: 0; }
 .p-seek .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--red); border-radius: 3px; width: 0; }
 .p-seek .thumb { position: absolute; top: 50%; width: 13px; height: 13px; background: var(--red);
@@ -77,7 +94,7 @@
 .p-seek .mark { position: absolute; top: -2px; width: 3px; height: 9px; background: #ffd60a; border-radius: 2px; transform: translateX(-50%); }
 .p-controls { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .p-controls .spacer { flex: 1; }
-.p-vol { width: 80px; accent-color: #fff; }
+.p-vol { width: 80px; accent-color: #fff; filter: drop-shadow(0 1px 3px rgba(0,0,0,.85)); }
 
 /* --- skip intro / outro --- */
 #skipBox { position: absolute; right: 16px; bottom: 92px; z-index: 7; }
@@ -87,6 +104,9 @@
 /* --- in-player toast --- */
 .p-toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.8);
   color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 16px; z-index: 9; pointer-events: none; }
+/* --- speed toast (v0.4.5): the + / - and [ ] keys show the speed big
+ * and centred, briefly — same element as .p-toast, larger text. --- */
+.p-toast.speed { font-size: 20px; font-weight: 800; padding: 10px 20px; border-radius: 20px; }
 
 /* --- settings panel (v0.4.1): COMPACT top-right Liquid Glass panel,
  * Android-style rows (icon + label left, current value right), ~480px
@@ -104,6 +124,22 @@
   box-shadow: 0 24px 60px rgba(0,0,0,.55); }
 .p-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .p-sheet h4 { margin: 4px 0; font-size: 17px; color: #fff; }
+/* --- collapsible keyboard shortcuts (v0.4.5 follow-up): the list is
+ * long, so it starts collapsed and the header toggles it. State
+ * persists in localStorage ("playerKeysOpen"). Chevron rotates on
+ * toggle. max-height + opacity transition (WebKitGTK-safe — no
+ * grid-row animation). The sheet keeps its own max-height + scroll,
+ * so expanding only grows it to its cap, never off-screen. --- */
+.p-keys-head { display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 10px 0; background: none; border: none; cursor: pointer; text-align: left; color: #fff;
+  font-size: 17px; font-weight: 700; }
+.p-keys-head .row-chev { color: var(--muted); display: inline-flex; transition: transform .18s ease; }
+.p-keys-head .row-chev svg { width: 16px; height: 16px; }
+.p-keys-head[aria-expanded="true"] .row-chev { transform: rotate(180deg); }
+.p-keys-head:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
+.p-keys-list { overflow: hidden; max-height: 0; opacity: 0;
+  transition: max-height .2s ease, opacity .18s ease; }
+.p-keys-list.open { max-height: 900px; opacity: 1; }
 .sheet-x { background: rgba(255,255,255,.08); border: none; color: #fff; width: 32px; height: 32px;
   border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .sheet-x:hover { background: rgba(255,255,255,.22); }
@@ -171,6 +207,14 @@
 /* --- full-window player surface --- */
 .player-popup { position: fixed; inset: 0; z-index: 120; background: #000;
   display: flex; align-items: center; justify-content: center; }
+/* --- minimal main titlebar in player mode (v0.4.5): the popup
+ * starts below the 48px player-mode titlebar instead of covering
+ * it, so the trimmed bar (logo + name + window controls, see
+ * styles.css body.player-mode) stays visible during playback —
+ * windowed popup and fullscreen alike (fullscreen now targets the
+ * document, see toggleFullscreen in player.js). The player's own
+ * top bar keeps working unchanged below it. --- */
+body.player-mode .player-popup { top: 48px; }
 .player-popup-card { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .player-popup-card #playerWrap { width: 100%; max-height: 100%; max-width: 100%;
   border-radius: 0; box-shadow: none; }
@@ -181,13 +225,17 @@
 #playerWrap[data-aspect="21:9"] { aspect-ratio: 21/9; }
 #playerWrap[data-aspect="1:1"] { aspect-ratio: 1/1; }
 #playerWrap[data-aspect="5:4"] { aspect-ratio: 5/4; }
-/* --- FULLSCREEN aspect ratios (v0.4.2): the wrap itself is the
- * fullscreen element, so the browser's :fullscreen UA sheet pins it
- * to 100%x100% and aspect-ratio on the wrap does nothing — that is
- * why A only showed a toast and the video never changed. The VIDEO
- * element is resized instead (object-fit: cover crops the source
- * into the new frame, flex centres it in the wrap). 16:9 is the
- * normal full frame (contain); the rest crop to their frame. --- */
+/* --- FULLSCREEN aspect ratios (v0.4.2, v0.4.5): the fullscreen
+ * element is now the whole DOCUMENT (v0.4.5 — so the minimal main
+ * titlebar stays visible above the player in fullscreen too), and
+ * the browser's :fullscreen UA sheet pins THAT to 100%x100%, not
+ * the wrap. The VIDEO element is still resized directly per ratio
+ * (object-fit: cover crops the source into the new frame, flex
+ * centres it in the wrap) — sizing the wrap alone never moved the
+ * video, that is why A once only showed a toast and the video never
+ * changed. 16:9 is the normal full frame (contain); the rest crop
+ * to their frame. The video area is 48px shorter than before: the
+ * titlebar's share. --- */
 #playerWrap.fs #video { object-fit: cover; }
 #playerWrap.fs[data-aspect="16:9"] #video { width: 100%; height: 100%; object-fit: contain; }
 #playerWrap.fs[data-aspect="16:10"] #video { width: calc(100vh * 16 / 10); height: 100%; }
@@ -201,7 +249,10 @@
 
 /* --- reduced transparency / motion --- */
 @media (prefers-reduced-transparency), (prefers-contrast: more) {
-  .p-chrome, .p-sheet { backdrop-filter: none; -webkit-backdrop-filter: none; background: #141416; }
+  /* .p-chrome is transparent by design since v0.4.5 follow-up 2 —
+   * it must NOT gain a solid fill here; only the floating panel
+   * falls back to solid. */
+  .p-sheet { backdrop-filter: none; -webkit-backdrop-filter: none; background: #141416; }
 }
 @media (prefers-reduced-motion) {
   .spinner { animation: none; }

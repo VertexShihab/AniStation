@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.4 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.4.5 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -25,10 +25,14 @@
  * its text label. No emoji, no console output. Playback still goes
  * through the Rust loopback HLS proxy (see api.rs / hls.rs). Prefs
  * persist globally AND per anime (server, audio, subtitle, volume,
- * speed, aspect ratio) in settings.perAnime. */
+ * aspect ratio) in settings.perAnime. Playback speed does NOT persist
+ * across stream starts (v0.4.5, Workstream D): every stream starts at
+ * the explicit 1x default and + / - / [ ] change it while watching. */
 (function () {
   const IDLE_MS = 3000;
-  const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+  // VLC-style speed (v0.4.5, Workstream D): + / = and - step 0.25x,
+  // [ / ] fine-step 0.1x, clamped to 0.25x–4x.
 
   /* ---- build the player DOM once ---- */
   const wrap = document.createElement("div");
@@ -39,7 +43,6 @@
     <div id="playerError" class="player-overlay error hidden"><div><div id="playerErrorMsg"></div><button id="playerRetry" class="btn pill white" style="margin-top:14px">Retry</button></div></div>
     <div class="p-chrome p-top">
       <button id="btnBack" class="p-btn" aria-label="Back"></button>
-      <img class="p-logo" src="assets/icon.png" alt="" aria-hidden="true">
       <div class="p-title-block"><div class="p-title" id="pTitle"></div><div class="p-sub" id="pSub"></div></div>
       <button id="btnMini" class="p-btn" aria-label="Mini player"></button>
       <button id="btnCC" class="p-btn p-cc" aria-label="Subtitles">CC</button>
@@ -131,6 +134,7 @@
     const t = q("#pToast");
     t.textContent = msg;
     t.classList.remove("hidden");
+    t.classList.remove("speed"); // a plain toast never inherits the big speed style
     clearTimeout(pToast._t);
     pToast._t = setTimeout(() => t.classList.add("hidden"), ms || 2200);
   }
@@ -177,11 +181,24 @@
   function openPopup() {
     els.playerPopupCard.appendChild(wrap);
     els.playerPopup.classList.remove("hidden");
+    syncPlayerTitlebar(); // v0.4.5: minimal main titlebar while playing
     applyAspect();
     if (window.updateBackBtn) updateBackBtn();
   }
   function isPopupOpen() {
     return !els.playerPopup.classList.contains("hidden");
+  }
+  /* Minimal main titlebar in player mode (v0.4.5): while the popup
+   * player is open the app titlebar stays visible but trimmed to
+   * logo + name + window controls (styles.css body.player-mode
+   * rules hide hamburger / nav / search / avatar), and the popup
+   * starts below the 64px bar instead of covering it (player.css).
+   * The class is derived from the popup's own hidden state — the
+   * same state isPopupOpen() reads — so there is no second source
+   * of truth, and the mini player (popup hidden) restores the full
+   * bar. Called after every popup / mini transition. */
+  function syncPlayerTitlebar() {
+    document.body.classList.toggle("player-mode", isPopupOpen());
   }
   function closePopup() {
     stop();
@@ -189,6 +206,7 @@
     els.playerSlot.appendChild(wrap);
     if (window.updateBackBtn) updateBackBtn();
     if (window.Details) Details.showDetails();
+    syncPlayerTitlebar(); // v0.4.5: full titlebar returns
   }
   function open(c) {
     const switched = ctx && (ctx.details.anilistId !== c.details.anilistId || ctx.episode !== c.episode);
@@ -205,7 +223,14 @@
     q("#skipBox").classList.add("hidden");
     closeSheet();
     showLoading(true);
-    video.playbackRate = perAnime().speed || settings.speed || 1;
+    // v0.4.5 (Workstream D): every stream starts at the explicit 1x
+    // default — a previous episode's speed never carries over. The
+    // saved value is reset too, so the hold-to-fast-forward restore
+    // (which reads the saved speed) also lands back on 1x.
+    video.playbackRate = 1;
+    perAnime().speed = 1;
+    settings.speed = 1;
+    savePerAnime();
     video.volume = perAnime().volume ?? settings.volume ?? 1;
     video.muted = perAnime().muted ?? settings.muted ?? false;
     paintMute();
@@ -256,6 +281,7 @@
     wrap.classList.remove("idle");
     if (miniMode) exitMini();
     els.playerPopup.classList.add("hidden");
+    syncPlayerTitlebar(); // v0.4.5: full titlebar returns
   }
   function saveProgress(force) {
     if (!ctx || !isFinite(video.currentTime)) return;
@@ -661,9 +687,44 @@
     settings.volume = video.volume; settings.muted = video.muted; saveSettings();
     pToast(`${Math.round(video.volume * 100)}%`);
   }
+  /* ---------- playback speed (v0.4.5, Workstream D, VLC-style) ----------
+   * + / = steps 0.25x, - steps down 0.25x, [ / ] fine-step 0.1x, all
+   * clamped to 0.25x–4x. Every change shows a big centred speed toast
+   * ("1.5x") and refreshes the settings panel, whose Playback speed
+   * row always shows the current rate. The ratechange listener below
+   * persists the rate; open()/playOffline() reset it to the 1x
+   * default on every stream start. */
+  const SPEED_MIN = 0.25, SPEED_MAX = 4, SPEED_STEP = 0.25, SPEED_FINE = 0.1;
+  function fmtSpeed(r) {
+    return String(Math.round(r * 100) / 100) + "x";
+  }
+  function speedToast(rate, limit) {
+    const t = q("#pToast");
+    t.textContent = limit ? `${fmtSpeed(rate)} (${limit})` : fmtSpeed(rate);
+    t.classList.remove("hidden");
+    t.classList.add("speed");
+    clearTimeout(pToast._t);
+    pToast._t = setTimeout(() => { t.classList.add("hidden"); t.classList.remove("speed"); }, 1400);
+  }
+  function setSpeed(rate) {
+    const want = Math.round(rate * 100) / 100;
+    const next = Math.max(SPEED_MIN, Math.min(SPEED_MAX, want));
+    video.playbackRate = next;
+    if (next !== want) speedToast(next, next >= SPEED_MAX ? "fastest" : "slowest");
+    else speedToast(next);
+    if (sheetOpen) renderSheet(true); // keep an open picker box open
+  }
+  function changeSpeed(delta) { setSpeed(video.playbackRate + delta); }
+  function showTimeOverlay() {
+    pToast(`${fmtTime(video.currentTime)} / ${fmtTime(video.duration)} · ${fmtSpeed(video.playbackRate)}`);
+  }
   function toggleFullscreen() {
-    // TRUE fullscreen (v0.3.1): only the player, no app chrome at all.
-    // F again (or Esc, or the button) returns to the previous state.
+    // TRUE fullscreen (v0.3.1, v0.4.5): the fullscreen element is the
+    // WHOLE DOCUMENT, not just the player wrap — that is what keeps
+    // the minimal main titlebar (logo + name + window controls, see
+    // syncPlayerTitlebar) visible above the player in fullscreen,
+    // the same as in the windowed popup. F again (or Esc, or the
+    // button) returns to the previous state.
     // Branches on our own fsOn flag, NOT document.fullscreenElement
     // (see above). Note: in this WebKitGTK the browser exits fullscreen
     // on F by itself, so this exit branch mainly serves the button.
@@ -676,7 +737,7 @@
     if (fsOn) { fsOn = false; document.exitFullscreen(); }
     else {
       let p = null;
-      try { p = wrap.requestFullscreen?.(); } catch { p = null; }
+      try { p = document.documentElement.requestFullscreen?.(); } catch { p = null; }
       if (p && typeof p.catch === "function") {
         fsOn = true;
         p.catch(() => { fsOn = false; paintFullscreen(); applyAspect(); });
@@ -855,6 +916,15 @@
       case "KeyN": playEpisodeDelta(1); break;
       case "KeyP": playEpisodeDelta(-1); break;
       case "KeyC": cycleSubtitle(); break;
+      case "KeyV": cycleSubtitle(); break; // VLC alias of C — same real subtitle cycle
+      // VLC-style speed (v0.4.5, Workstream D): Equal is the physical
+      // + / = key (Shift makes no difference to e.code); Minus is -.
+      case "Equal": case "NumpadAdd": e.preventDefault(); changeSpeed(SPEED_STEP); break;
+      case "Minus": case "NumpadSubtract": e.preventDefault(); changeSpeed(-SPEED_STEP); break;
+      case "BracketLeft": e.preventDefault(); changeSpeed(-SPEED_FINE); break;
+      case "BracketRight": e.preventDefault(); changeSpeed(SPEED_FINE); break;
+      case "KeyS": stop(); break; // VLC stop: ends playback, back to details
+      case "KeyT": showTimeOverlay(); break; // VLC time: position / duration · speed
       case "Escape":
         if (sheetOpen) closeSheet();
         else if (!fsOn) goBack(); // in fullscreen the browser exits it;
@@ -882,6 +952,7 @@
     els.playerPopup.classList.add("hidden");
     if (window.Details) Details.showDetails();
     wake(true);
+    syncPlayerTitlebar(); // v0.4.5: popup hidden → full titlebar returns
   }
   function exitMini() {
     miniMode = false;
@@ -893,6 +964,7 @@
     } else {
       els.playerSlot.appendChild(wrap);
     }
+    syncPlayerTitlebar(); // v0.4.5: popup shown again → minimal bar
   }
 
   /* ---------- settings panel (v0.4.1: COMPACT Android-style) ----------
@@ -901,8 +973,8 @@
    * there, anchored to the row and floating over the panel — the panel
    * itself never grows. Audio track is ALWAYS present: Japanese = sub,
    * English = dub; switching reloads the stream at the same position,
-   * exactly like the B key. Keyboard shortcuts live in You → Player
-   * settings, not in this panel. */
+   * exactly like the B key. Keyboard shortcuts are listed at the bottom
+   * of this panel (v0.4.5) and in You → Player settings. */
   const PROVIDER_INFO = {
     mimi: "High quality, Soft sub, High accuracy",
     shiro: "High quality, Soft sub, High accuracy",
@@ -943,6 +1015,34 @@
     return `<div class="p-sheet-row"><div class="row-head"><span class="row-ico">${icon}</span><div><div class="lbl">${label}</div><div class="val">${sub}</div></div></div>
       <label class="switch"><input type="checkbox" id="${id}" ${checked ? "checked" : ""} aria-label="${label}"><span class="sl"></span></label></div>`;
   }
+  /* Full player key list (v0.4.5, Workstream D) — shown at the bottom
+   * of this panel. Every entry maps to a real handler in the keydown
+   * listener above (or a real mouse gesture); nothing here is fake.
+   * N / P and C already existed; V is VLC's alias of C; + / - / [ / ]
+   * / S / T are new. No separate hls.audioTrack cycle key: sub/dub
+   * are separate source manifests, so B is the real audio switch. */
+  const KEY_HELP = [
+    ["Space / K", "Play / pause"],
+    ["← / →", "Seek 10 seconds"],
+    ["↑ / ↓", "Volume"],
+    ["Click video", "Fullscreen (never pauses)"],
+    ["Double-click sides", "Seek 10 seconds"],
+    ["M", "Mute / unmute"],
+    ["B", "Switch Sub / Dub"],
+    ["A", "Cycle aspect ratio (fullscreen only)"],
+    ["F", "Fullscreen"],
+    ["+ / =", "Faster, 0.25x steps (max 4x)"],
+    ["−", "Slower, 0.25x steps (min 0.25x)"],
+    ["[ / ]", "Fine speed, 0.1x steps"],
+    ["N / P", "Next / previous episode"],
+    ["C / V", "Cycle subtitles"],
+    ["S", "Stop playback"],
+    ["T", "Show time / speed"],
+    ["Esc", "Close settings, then player"],
+  ];
+  function keyRow(key, action) {
+    return `<div class="p-sheet-row"><div class="row-head"><div><div class="lbl">${esc(key)}</div></div></div><div class="val">${esc(action)}</div></div>`;
+  }
   function renderSheet(preservePop) {
     const body = q("#sheetBody");
     /* Background re-renders (HLS events: manifest parsed, audio track
@@ -974,16 +1074,34 @@
     if (fsOn) html += setRow(ICO.fullscreen, "Aspect ratio", settings.aspectRatio || "16:10", "aspect");
     // Download — not for downloaded copies.
     if (!ctx?.offline) html += setRow(ICO.download, "Download", "Available", "download");
-    // Playback speed
+    // Playback speed — always the live rate; 1x on every stream start.
     const sp = video.playbackRate;
-    html += setRow(ICO.clock, "Playback speed", (sp % 1 ? sp.toFixed(2) : sp.toFixed(1)) + "x", "speed");
+    html += setRow(ICO.clock, "Playback speed", fmtSpeed(sp), "speed");
     // Auto Skip / Auto Next
     html += tglRow(ICO.skipFwd, "Auto Skip", "Skip intro / outro automatically", settings.autoSkip, "swAutoSkip");
     html += tglRow(ICO.play, "Auto Next", "Play the next episode automatically", settings.autoNext, "swAutoNext");
+    // Keyboard shortcuts — collapsed by DEFAULT (the list is long);
+    // the header toggles it open/closed. State persists in
+    // localStorage ("playerKeysOpen", shared with the You → Player
+    // settings page). renderSheet re-reads it on every re-render, so
+    // background HLS re-renders never reset the user's choice.
+    const keysOpen = localStorage.getItem("playerKeysOpen") === "1";
+    html += `<button type="button" class="p-keys-head" id="keysToggle" aria-expanded="${keysOpen}" aria-controls="keysList"><span>Keyboard shortcuts</span><span class="row-chev">${ICO.chevronDown}</span></button>`;
+    html += `<div class="p-keys-list${keysOpen ? " open" : ""}" id="keysList">${KEY_HELP.map(([k, a]) => keyRow(k, a)).join("")}</div>`;
     // Diagnostics footer — one muted line, not a row.
     const ttf = diag.tFirstFrame ? ((diag.tFirstFrame - diag.tOpen) / 1000).toFixed(1) + "s" : "—";
     html += `<div class="p-sheet-foot">Stream started in ${ttf}</div>`;
     body.innerHTML = html;
+    // Keyboard shortcuts toggle — flips the persisted state and the
+    // list in place (no full re-render: that would close pickers).
+    // <button> gives Enter/Space for free; aria-expanded tracks it.
+    const keysToggle = body.querySelector("#keysToggle");
+    if (keysToggle) keysToggle.onclick = () => {
+      const open = localStorage.getItem("playerKeysOpen") !== "1";
+      localStorage.setItem("playerKeysOpen", open ? "1" : "0");
+      keysToggle.setAttribute("aria-expanded", String(open));
+      body.querySelector("#keysList")?.classList.toggle("open", open);
+    };
     body.querySelectorAll("[data-pop]").forEach((b) => b.onclick = (e) => {
       e.stopPropagation();
       const kind = b.dataset.pop;
@@ -1034,7 +1152,7 @@
     } else if (kind === "aspect") {
       html = ASPECTS.map((r) => popOpt(r, "", (settings.aspectRatio || "16:10") === r, `data-ar="${r}"`)).join("");
     } else if (kind === "speed") {
-      html = SPEEDS.map((s) => popOpt((s % 1 ? s.toFixed(2) : s.toFixed(1)) + "x", "",
+      html = SPEEDS.map((s) => popOpt(fmtSpeed(s), "",
         video.playbackRate === s, `data-sp="${s}"`)).join("");
     }
     pop.innerHTML = html;
@@ -1059,9 +1177,8 @@
       closePop(); renderSheet();
     });
     pop.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
-      video.playbackRate = Number(b.dataset.sp);
-      pToast(`Speed ${video.playbackRate}×`);
-      closePop(); renderSheet();
+      closePop();
+      setSpeed(Number(b.dataset.sp)); // toasts + re-renders the sheet
     });
     popKind = kind;
     pop.classList.remove("hidden");
@@ -1215,7 +1332,11 @@
     q("#skipBox").classList.add("hidden");
     closeSheet();
     showLoading(true);
-    video.playbackRate = perAnime().speed || settings.speed || 1;
+    // v0.4.5 (Workstream D): offline streams start at 1x too (see open()).
+    video.playbackRate = 1;
+    perAnime().speed = 1;
+    settings.speed = 1;
+    savePerAnime();
     video.volume = perAnime().volume ?? settings.volume ?? 1;
     video.muted = perAnime().muted ?? settings.muted ?? false;
     paintMute();

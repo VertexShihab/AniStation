@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.4 — Auth screen (Route$Auth).
+/* AniStation v0.4.5 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — the REAL server flow, recovered from the
  *      APK (v0.4.3): the app asks AniStation's server to start the
@@ -124,6 +124,11 @@
    * so Google shows the normal sign-in page), and after sign-in the
    * browser lands on the server's "Return to AniStation" page with an
    * "Open AniStation" link (com.anistation.android://oauth/google#…).
+   * v0.4.5: that page NEVER opens the app by itself (fetched and
+   * read — its only script unhides the link; no auto-navigation),
+   * so the user MUST click "Open AniStation" there; the wait screen
+   * says so now. Chrome may ask once — "Always allow" is the fix,
+   * and it is Chrome's prompt, not the app's.
    * The flow completes when that link reaches the app — either the OS
    * hands it back (deep link, picked up by the status poll) or the
    * user copies the link from the browser and pastes it below. Both
@@ -149,7 +154,7 @@
     const box = document.createElement("div");
     box.style.cssText = "margin: 12px 0; text-align: left;";
     box.innerHTML =
-      '<p class="muted small" style="margin: 0 0 6px;">Back in the browser, after signing in, the page says "Return to AniStation". If the app did not open by itself, right-click its "Open AniStation" link, copy it, and paste it here:</p>';
+      '<p class="muted small" style="margin: 0 0 6px;">Back in the browser, after signing in, the page says "Return to AniStation" — click its "Open AniStation" link there (the page never opens the app by itself; if Chrome asks, tick "Always allow"). If the app still did not open, right-click the link, copy it, and paste it here:</p>';
     const input = document.createElement("input");
     input.type = "text";
     input.placeholder = "com.anistation.android://oauth/google#…";
@@ -234,7 +239,7 @@
     }
     googleStartUrl = (started && started.url) || "";
     ensureGooglePasteBox();
-    $("authGoogleMsg").textContent = "A browser window opened — sign in with Google there, then come back here. If the app does not open by itself, paste the \"Open AniStation\" link from the browser below.";
+    $("authGoogleMsg").textContent = "A browser window opened — sign in with Google there. On the \"Return to AniStation\" page, click \"Open AniStation\" to come back here (Chrome may ask once — tick \"Always allow\"). If the app still does not open, paste that link below.";
     googlePollStarted = Date.now();
     clearInterval(googlePoll);
     googlePoll = setInterval(async () => {

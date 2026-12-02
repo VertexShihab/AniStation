@@ -1,4 +1,4 @@
-//! AniStation Desktop — Tauri v2 app.
+//! AniStation — Tauri v2 app.
 //!
 //! A Windows/Linux desktop port of the AniStation Android app (v3.5.1),
 //! built on the verified API map in `../anistation/API_MAP.md`:
@@ -84,7 +84,37 @@ fn main() {
     let proxy = Arc::new(ProxyState::new());
     let proxy_for_setup = Arc::clone(&proxy);
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Single instance FIRST (the deep-link plugin docs: "should
+    // always be the first plugin you register"). Without it, clicking
+    // the browser's "Open AniStation" link while the app was running
+    // launched a SECOND window, which completed the sign-in while the
+    // first window sat on the wait screen until its 120s timeout
+    // (v0.4.5). Now the second process hands its argv to the running
+    // app, which stashes the callback URL in AuthState so the waiting
+    // Google poll completes it in the SAME window. The plugin focuses
+    // the existing window itself.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(url) = argv
+                .iter()
+                .find(|a| a.starts_with("com.anistation.android://oauth/google"))
+            {
+                app.state::<AppState>()
+                    .auth
+                    .note_forwarded_deep_link(url.clone());
+            }
+        }));
+    }
+    builder
+        // Deep-link plugin: reads `plugins.deep-link.desktop.schemes`
+        // from tauri.conf.json so the installer registers
+        // `com.anistation.android://` at install time. (Runtime
+        // registration is still done by
+        // `auth::register_browser_protocol` at Google-start, and
+        // launch-argument handling by `auth.rs`.)
+        .plugin(tauri_plugin_deep_link::init())
         .manage(AppState {
             api: ApiClient::new(String::new()), // session set in setup
             proxy,
@@ -164,5 +194,5 @@ fn main() {
             auth::auth_google_cancel,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AniStation Desktop");
+        .expect("error while running AniStation");
 }

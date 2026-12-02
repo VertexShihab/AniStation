@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.0 — You (Profile) page + all sub-pages.
+/* AniStation v0.4.0 — You (Profile) page + all sub-pages.
  * Local profile only: no sign-in, no cloud sync, no fake connected
  * state. AniList/MAL "Connect" opens the username-import flow and says
  * sync is local-only. Backup/Export write real files via Rust
@@ -94,7 +94,7 @@
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.4.4", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.4.5", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -159,7 +159,7 @@
         <label class="field"><span>Name</span><input id="epName" value="${esc(p.name)}"></label>
         <label class="field"><span>Handle</span><input id="epHandle" value="${esc(p.handle)}"></label>
         <label class="field"><span>Bio</span><textarea id="epBio" rows="3">${esc(p.bio || "")}</textarea></label>
-        <p>Your profile is stored only on this device. There is no account in v0.4.4.</p>
+        <p>Your profile is stored only on this device. There is no account in v0.4.5.</p>
         <button class="btn pill white" id="epSave">Save profile</button></div>`;
       body.querySelector("#epAvatarBtn").onclick = () => els.avatarInput.click();
       els.avatarInput.onchange = () => {
@@ -245,7 +245,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.4.4", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.4.5", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -320,7 +320,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation Desktop", version: "0.4.4", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.4.5", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -377,16 +377,16 @@
           <button class="btn pill white block" id="connRefresh">Refresh connections</button>
           <p class="muted small">Your connections are encrypted and saved to your AniStation account. List changes, including removals, sync automatically. Existing tracker scores and notes are preserved when updating entries.</p>
           <p class="muted small">Sign-in is required to use this API.</p>
-          <p class="muted small"><b>Honest note (v0.4.4):</b> AniList/MAL OAuth needs client credentials the app does not expose, so there is no real connect yet. Connecting opens the username-import flow instead, and sync stays local-only for now. Nothing here is faked as connected.</p>
+          <p class="muted small"><b>Honest note (v0.4.5):</b> AniList/MAL OAuth needs client credentials the app does not expose, so there is no real connect yet. Connecting opens the username-import flow instead, and sync stays local-only for now. Nothing here is faked as connected.</p>
           <p id="connMsg" class="muted small"></p>
         </div>`;
       body.appendChild(wrap);
       wrap.querySelector("#connAL").onclick = () => openImportExport();
       wrap.querySelector("#connMAL").onclick = () => {
-        wrap.querySelector("#connMsg").textContent = "MyAnimeList import is not available in v0.4.4 — AniList username import works from Import / Export list.";
+        wrap.querySelector("#connMsg").textContent = "MyAnimeList import is not available in v0.4.5 — AniList username import works from Import / Export list.";
       };
       wrap.querySelector("#connRefresh").onclick = () => {
-        wrap.querySelector("#connMsg").textContent = "No connections yet — sync is local-only in v0.4.4.";
+        wrap.querySelector("#connMsg").textContent = "No connections yet — sync is local-only in v0.4.5.";
       };
     });
   }
@@ -409,7 +409,7 @@
           <div class="info-card" style="cursor:default"><div class="ic">${ICO.link}</div><div><div class="t">Connected apps</div><div class="s">Connect AniList or MyAnimeList for automatic sync, or import and export lists locally.</div></div></div>
         </div>
         <div class="sub-card"><h3>App info</h3>
-          <p>App version 0.4.4</p>
+          <p>App version 0.4.5</p>
           <div class="info-card" id="aboutPrivacy"><div class="ic">${ICO.lock}</div><div><div class="t">Privacy policy</div><div class="s">See how app data is handled.</div></div></div>
           <div class="info-card" id="aboutTerms"><div class="ic">${ICO.file}</div><div><div class="t">Terms of use</div><div class="s">Read the terms for using AniStation.</div></div></div>
         </div>
@@ -421,9 +421,9 @@
       wrap.querySelector("#aboutSite").onclick = () => invoke("open_url", { url: "https://anistation.top" });
       wrap.querySelector("#aboutDiscord").onclick = () => invoke("open_url", { url: "https://discord.com/invite/anistation" });
       wrap.querySelector("#aboutPrivacy").onclick = () => openLocalDoc("Privacy policy",
-        "AniStation Desktop stores everything on your device: your list, watch history, resume positions, downloads and settings live in the app's local data folder and in your Downloads/AniStation folder. No account is created in v0.2 and nothing is uploaded anywhere. The app fetches anime data and streams from open.anistation.top and its CDNs; those servers see your IP address like any website would. Subtitle files come from their subtitle hosts. That is all the network traffic the app makes.");
+        "AniStation stores everything on your device: your list, watch history, resume positions, downloads and settings live in the app's local data folder and in your Downloads/AniStation folder. No account is created in v0.2 and nothing is uploaded anywhere. The app fetches anime data and streams from open.anistation.top and its CDNs; those servers see your IP address like any website would. Subtitle files come from their subtitle hosts. That is all the network traffic the app makes.");
       wrap.querySelector("#aboutTerms").onclick = () => openLocalDoc("Terms of use",
-        "AniStation Desktop is an unofficial community port of the AniStation Android app, built for personal use. Streams come from the same sources the Android app uses. Respect the rights of the creators and studios behind the anime you watch. The app is provided as-is, without warranty. Do not redistribute downloaded episodes.");
+        "AniStation is an unofficial community port of the AniStation Android app, built for personal use. Streams come from the same sources the Android app uses. Respect the rights of the creators and studios behind the anime you watch. The app is provided as-is, without warranty. Do not redistribute downloaded episodes.");
       wrap.querySelector("#aboutSupport").onclick = () => openDonate();
       wrap.querySelector("#aboutBug").onclick = () => openBugReport();
     });
@@ -467,12 +467,12 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation Desktop v0.4.4 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation Desktop 0.4.4 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.4.5 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.4.5 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();
         const title = wrap.querySelector("#bugTitle").value.trim() || "Bug report";
-        invoke("open_url", { url: `mailto:?subject=${encodeURIComponent("[AniStation Desktop] " + title)}&body=${encodeURIComponent(text)}` })
+        invoke("open_url", { url: `mailto:?subject=${encodeURIComponent("[AniStation] " + title)}&body=${encodeURIComponent(text)}` })
           .then(() => { wrap.querySelector("#bugMsg").textContent = "Opened your mail app with the report."; })
           .catch(() => { wrap.querySelector("#bugMsg").textContent = "Could not open a mail app."; });
       };
@@ -537,9 +537,23 @@
         <div class="sub-card"><h3>Aspect Ratio</h3>
           <label class="field"><span>Default aspect ratio</span><select id="psAspect"><option>16:10</option><option>16:9</option><option>4:3</option><option>21:9</option><option>1:1</option><option>5:4</option></select></label>
           <p class="muted small">16:10 is the default. Press A in the player to cycle through the ratios while watching.</p></div>
-        <div class="sub-card"><h3>Keyboard Shortcuts</h3>
-          <p class="muted small" style="line-height:1.9">Space / K — Play / pause<br>← → — Seek 10 seconds<br>↑ ↓ — Volume<br>M — Mute / unmute<br>B — Switch Sub / Dub<br>A — Cycle aspect ratio (16:10 → 16:9 → 4:3 → 21:9 → 1:1 → 5:4)<br>F — Fullscreen<br>N / P — Next / previous episode<br>C — Cycle subtitles<br>Esc — Close player / back<br>Ctrl+R — Refresh<br>Alt+← — Back</p></div>`;
+        <div class="sub-card"><button type="button" class="sub-keys-head" id="psKeysToggle" aria-expanded="false" aria-controls="psKeysList"><span>Keyboard Shortcuts</span><span class="chev">${ICO.chevronDown}</span></button>
+          <div class="sub-keys-list" id="psKeysList"><p class="muted small" style="line-height:1.9">Space / K — Play / pause<br>← → — Seek 10 seconds<br>↑ ↓ — Volume<br>Click video — Fullscreen (never pauses)<br>M — Mute / unmute<br>B — Switch Sub / Dub<br>A — Cycle aspect ratio (16:10 → 16:9 → 4:3 → 21:9 → 1:1 → 5:4)<br>F — Fullscreen<br>+ / = — Faster (0.25x steps, max 4x)<br>− — Slower (0.25x steps, min 0.25x)<br>[ / ] — Fine speed (0.1x steps)<br>N / P — Next / previous episode<br>C / V — Cycle subtitles<br>S — Stop playback<br>T — Show time / speed<br>Esc — Close player / back<br>Ctrl+R — Refresh<br>Alt+← — Back</p></div></div>`;
       body.appendChild(wrap);
+      // Keyboard shortcuts toggle — same collapsed-by-default state as
+      // the player sheet, same localStorage key ("playerKeysOpen").
+      const psKeysToggle = wrap.querySelector("#psKeysToggle");
+      const psKeysList = wrap.querySelector("#psKeysList");
+      const syncPsKeys = () => {
+        const open = localStorage.getItem("playerKeysOpen") === "1";
+        psKeysToggle.setAttribute("aria-expanded", String(open));
+        psKeysList.classList.toggle("open", open);
+      };
+      psKeysToggle.onclick = () => {
+        localStorage.setItem("playerKeysOpen", localStorage.getItem("playerKeysOpen") === "1" ? "0" : "1");
+        syncPsKeys();
+      };
+      syncPsKeys();
       wrap.querySelector("#psAudio").value = settings.defaultAudio;
       wrap.querySelector("#psSub").value = settings.defaultSubLang;
       wrap.querySelector("#psServer").value = settings.defaultServer;

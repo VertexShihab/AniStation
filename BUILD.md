@@ -1,4 +1,4 @@
-# AniStation Desktop — BUILD.md
+# AniStation — BUILD.md
 
 Tauri v2 (Rust) desktop app for AniStation (Android v3.5.1), built from the
 APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
@@ -6,7 +6,72 @@ APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 46829146381 SUCCEEDED, 18m 40s). v0.4.3 was never pushed separately — its
 changes ship inside v0.4.4. v0.4.4 pushed to GitHub + tagged (2026-12-02;
 build run 46850920742, https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46850920742).
+v0.4.5 pushed to GitHub + tagged (2026-12-02); Windows build running
+(run ID recorded below).
 No GitHub release, no Drive/Muse-storage upload.**
+
+## Status: v0.4.5 — rename to "AniStation", Google login fixes, profile pic, minimal player bar, VLC keys, polish (2026-12-02)
+
+Final polish round on top of v0.4.4, from the user's own PC test (3 screenshots).
+Committed, pushed, tagged v0.4.5; Windows build running on GitHub Actions.
+
+- **Rename (user's call): the app is now just "AniStation" everywhere.**
+  `productName` in `tauri.conf.json` is "AniStation" (was "AniStation
+  Desktop") — this drives the window title, Windows Start menu / installed
+  app name, uninstall entry, and desktop shortcut. In-app strings too:
+  title bar wordmark, sidebar footer ("AniStation v0.4.5"), About,
+  settings/export/backup labels, bug-report template, player title bar.
+  Installer files will be `AniStation_0.4.5_x64-setup.exe` (NSIS) and
+  `AniStation_0.4.5_x64_en-US.msi` (MSI). Only the GitHub repo name stays
+  `AniStation-Desktop`. The bundle identifier (`net.anistation.desktop`)
+  is unchanged on purpose (renaming it would break upgrades); it is not
+  user-visible. The CI workflow file name / artifact bundle name
+  (`anistation-desktop-windows`) is GitHub-side only and unchanged.
+- **Google login (A):** the CMD flash was NOT rundll32 — it was the three
+  `reg.exe` spawns in `register_browser_protocol()` (console-subsystem,
+  no `CREATE_NO_WINDOW`). All `reg` calls now go through a new
+  `quiet_command()` helper (`api.rs`, Windows `CREATE_NO_WINDOW`, std
+  only, no new crate); URL still passed as one argv element (the v0.4.2
+  `&`-splitting lesson intact). Return page re-fetched
+  (688 bytes, static): it NEVER auto-navigates — its script only unhides
+  the "Open AniStation" link — so **one click on that page is
+  unavoidable** (server page, not ours); the wait screen now says so and
+  tells him to tick "Always allow" if Chrome asks once. Deep-link fixed
+  properly: `tauri-plugin-deep-link` (install-time scheme registration
+  via `tauri.conf.json`) + `tauri-plugin-single-instance` registered
+  first — clicking the link while the app runs no longer launches a
+  SECOND window that completes sign-in while the first sits on the wait
+  screen; the running window now completes it in place. Paste-box
+  fallback and boot auto-complete kept.
+- **Profile pic (B):** root cause was a display bug, not the fetch:
+  `syncTbAvatar()` hardcoded the neutral Guest glyph ("NEVER shows the
+  user's photo", v0.4.0 rule). `/users/me` already returned `profileImage`
+  (proven from the APK's `User` model) and stored it. Now the real photo
+  shows in the title-bar avatar and the You page when signed in; plain
+  `<img>` so GIFs animate (proven on VM with a 44-frame GIF, pixel-diff
+  315/1444 px between frames); broken URL falls back to Guest; Guest
+  keeps the neutral glyph.
+- **Player title bar (C):** during playback the main title bar stays
+  visible but minimal — ONLY logo + "AniStation" + min/max/close
+  (hamburger/nav/search/avatar hidden via `body.player-mode`). Fullscreen
+  now uses `document.documentElement.requestFullscreen()` so the bar stays
+  visible in true fullscreen too. Drag + window controls keep working.
+- **VLC keys (D):** default speed explicitly 1x on every stream start
+  (shown in settings); `+`/`=` faster and `-` slower in 0.25x steps
+  (0.25x–4x), `[`/`]` fine 0.1x steps, big centred speed toast + live
+  settings row; `S` stop, `T` time/speed overlay, `V` subtitle cycle
+  (alias of `C`); `N`/`P` next/prev episode already existed. Full key
+  list documented in the player settings sheet and in You → Player
+  settings. No audio-track cycle key: sub/dub are separate manifests,
+  `B` is already the real audio switch.
+- **Polish (E):** skills audit (unslop / ui-ux-pro-max / apple-design):
+  all 9 native `title`-attribute tooltips removed (black/white tooltip
+  boxes gone); Like/Dislike icons now use the shared set; hamburger
+  stroke 2 → 1.75; duplicated `body`/`#shell` rule removed; zero emoji
+  confirmed; light theme contrast checked.
+- Checks: cargo check/clippy 0 warnings, fmt clean, **31 tests pass**
+  (+2 new: deep-link slot, URL-whole), node --check all JS. Verified on
+  the VM — see `screenshots/v045-*.png` and `screenshots/v4-5-avatar-*.png`.
 
 ## Status: v0.4.4 — ytm-rs title bar rebuild + uniform 64px bar, plum removed (2026-12-02)
 
