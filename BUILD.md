@@ -28,6 +28,10 @@ Releases live at
 https://github.com/VertexShihab/AniStation-Desktop/releases — v0.4.9 is
 the latest. Full per-version detail is in git history, not here.
 
+## Build runs
+
+- v0.4.9: Actions run 46950924515 (tag push auto-triggered)
+
 ## Build on Windows
 
 Prerequisites: [Rust](https://rustup.rs/) (stable) and the
