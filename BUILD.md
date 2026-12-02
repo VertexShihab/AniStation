@@ -22,9 +22,10 @@ from the APK analysis and the verified live API map in `../anistation/`
 | v0.4.6 | 2026-12-02 | Centered window, auth window buttons, in-app update check |
 | v0.4.7 | 2026-12-02 | Minimal wait screen, AniFam-style fullscreen, animated icon search |
 | v0.4.8 | 2026-12-02 | Episodes in a grid; smaller search bar, smoother animation; repo cleaned up |
+| v0.4.9 | 2026-12-03 | Episodes as compact two-column rows (picked 3B design); grid starts lower |
 
 Releases live at
-https://github.com/VertexShihab/AniStation-Desktop/releases — v0.4.8 is
+https://github.com/VertexShihab/AniStation-Desktop/releases — v0.4.9 is
 the latest. Full per-version detail is in git history, not here.
 
 ## Build on Windows

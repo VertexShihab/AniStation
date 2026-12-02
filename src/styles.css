@@ -336,55 +336,65 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
   display: inline-flex; align-items: center; gap: 3px; }
 .links a:hover { color: var(--text); }
 
-/* ---------- episode grid (v0.4.8, workstream A) ----------
- * The details page used to list episodes as full-width rows; it is
- * now a responsive grid of cards, in the app's own YouTube-style
- * card language (yt-grid / yt-thumb / yt-dur / yt-prog) so the
- * details page and home share one system.
- * Apple HIG collections.md: "Use the standard row or grid layout
- * whenever possible" + "Make it easy to choose an item" — the grid
- * is the standard layout for image-based content, with padding
- * around the thumbs so hover/focus stay easy to see.
+/* ---------- episode rows (v0.4.9) ----------
+ * The picked design (mockup 3B): compact two-column rows — a tiny
+ * square cover thumb, "Episode N", duration + a play circle. The
+ * grid starts LOWER: 32px of clear space below the Sub/Dub pills.
+ * No episode subtitles: the API gives no episode titles, so the
+ * title is only "Episode N". The thumb is the anime cover — the
+ * same image for every episode, because the API has no per-episode
+ * thumbnails; nothing here fakes distinct stills.
  * Unslop direction: quiet chrome, one neutral ramp, one red accent
- * (the progress hairline only). Richness lives in the episode
- * thumbnails, not the chrome. No gradients, glows or neon on
- * surfaces; 4px spacing scale; nested radii (thumb 12, chips 6);
+ * (the resume progress hairline only). No gradients, glows or neon
+ * on surfaces; 4px spacing scale; nested radii (row 14, thumb 8);
  * sentence case; one SVG icon set (icons.js).
- * Everything the rows had is kept: EP badge, duration, watched
- * state, resume progress, kebab menu (Download / Mark watched),
- * click to play. Sub/Dub toggle + tabs are untouched (index.html). */
-.ep-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 16px; }
-.ep-card { cursor: pointer; }
-.ep-thumb { position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: var(--card); }
-.ep-thumb img { width: 100%; height: 100%; object-fit: cover; display: block;
-  transition: transform .25s ease, opacity .2s ease; }
-.ep-card:hover .ep-thumb img, .ep-card:focus-visible .ep-thumb img { transform: scale(1.04); }
-.ep-card.watched .ep-thumb img { opacity: .72; }
-.ep-thumb .ep-badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.82); color: #fff;
-  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
-.ep-thumb .ep-dur { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.82); color: #fff;
-  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
-.ep-thumb .ep-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.35); }
-.ep-thumb .ep-prog i { display: block; height: 100%; background: var(--red); }
-/* Hover play affordance: one white circle, black play glyph, fades
- * in only. No card lift, no scale on the card (unslop motion). */
-.ep-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: opacity .18s ease; pointer-events: none; }
-.ep-play span { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.94);
-  color: #000; display: inline-flex; align-items: center; justify-content: center; }
-.ep-play svg { width: 20px; height: 20px; margin-left: 2px; }
-.ep-card:hover .ep-play, .ep-card:focus-within .ep-play { opacity: 1; }
-/* Kebab: 28px circle on the thumb, top-right, dark fill + white
- * dots so it reads on any still. Hidden until hover/focus so the
- * thumb stays clean; keyboard users reach it via Tab (focus-within). */
-.ep-card .kebab { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
-  border-radius: 50%; background: rgba(0,0,0,.62); color: #fff;
-  opacity: 0; transition: opacity .18s ease; }
-.ep-card .kebab svg { width: 16px; height: 16px; }
-.ep-card:hover .kebab, .ep-card:focus-within .kebab { opacity: 1; }
-.ep-card .kebab:hover { background: rgba(0,0,0,.82); }
-.ep-card-title { font-size: 14px; font-weight: 600; line-height: 1.35; margin-top: 8px; }
-.ep-card-meta { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+ * Kept from the v0.4.8 cards: watched state, resume progress,
+ * kebab menu (Download / Mark watched), click to play. Sub/Dub
+ * toggle + tabs are untouched (index.html). Watch order uses the
+ * same row shell (details.js renderWatchOrder). */
+.ep-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 32px; }
+@media (max-width: 1100px) { .ep-list { grid-template-columns: 1fr; } }
+.ep-row { position: relative; display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px 10px 10px; min-height: 68px; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+  transition: background .15s ease; }
+.ep-row:hover, .ep-row:focus-visible { background: var(--card2); }
+/* Tiny square thumb: the anime cover, cropped square. Same image on
+ * every row (no per-episode thumbnails exist); watched rows dim it. */
+.ep-row-thumb { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: var(--card2); }
+.ep-row-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .2s ease; }
+.ep-row.watched .ep-row-thumb img { opacity: .6; }
+.ep-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ep-row-title { font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-row-meta { font-size: 12px; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-row-dur { flex: 0 0 auto; font-size: 13px; color: var(--muted); }
+/* Kebab: small circle next to the play circle. Hidden until
+ * hover/focus so the row stays clean; keyboard users reach it via
+ * Tab (focus-within). The .ep-row ancestor beats the later .kebab
+ * base rule on equal properties. */
+.ep-row .ep-row-kebab { flex: 0 0 auto; width: 28px; height: 28px; padding: 0;
+  border-radius: 50%; color: var(--muted);
+  opacity: 0; transition: opacity .18s ease, background .15s ease, color .15s ease; }
+.ep-row .ep-row-kebab svg { width: 16px; height: 16px; }
+.ep-row:hover .ep-row-kebab, .ep-row:focus-within .ep-row-kebab { opacity: 1; }
+.ep-row .ep-row-kebab:hover { background: var(--card); color: var(--text); }
+/* Play circle: always visible, thin muted outline; turns red on
+ * row hover/focus. pointer-events none — the whole row is the button. */
+.ep-row-play { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
+  border: 1.5px solid var(--muted); color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; pointer-events: none;
+  transition: border-color .15s ease, color .15s ease; }
+.ep-row-play svg { width: 16px; height: 16px; margin-left: 2px; }
+.ep-row:hover .ep-row-play, .ep-row:focus-visible .ep-row-play { border-color: var(--red); color: var(--red); }
+/* Resume progress: thin red hairline on the row's bottom edge
+ * (track = the row's own card2, so it reads in both themes). */
+.ep-row .ep-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--card2); pointer-events: none; }
+.ep-row .ep-prog i { display: block; height: 100%; background: var(--red); }
+/* Watch order rows: same shell, chevron instead of a play circle —
+ * opening an anime's details is not playing an episode. */
+.ep-row-open { flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; }
+.ep-row-open svg { width: 18px; height: 18px; }
+.ep-row:hover .ep-row-open, .ep-row:focus-visible .ep-row-open { color: var(--text); }
 .kebab { background: none; border: none; color: var(--muted); padding: 6px 10px;
   display: inline-flex; align-items: center; justify-content: center; }
 .menu-pop { position: fixed; z-index: 250; background: var(--glass-fill-strong);
@@ -895,7 +905,7 @@ body.player-mode .tb-brand { pointer-events: none; }
 .view { animation: viewIn .22s ease; }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 #main { scroll-behavior: smooth; }
-.btn, .chip, .tab, .side-nav-btn, .you-row, .ep-card, .tl-card, .card img {
+.btn, .chip, .tab, .side-nav-btn, .you-row, .ep-row, .tl-card, .card img {
   transition: background .15s ease, filter .15s ease, transform .2s ease; }
 
 /* --- generic bottom sheet (v0.3.0): Download All, Add-to-list.
@@ -985,12 +995,12 @@ body.player-mode .tb-brand { pointer-events: none; }
 .logo-img { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 auto; }
 
 /* --- search fix (v0.3.0): poster slots are never black holes --- */
-.card img, .yt-thumb img, .hist-card img, .ep-thumb img,
+.card img, .yt-thumb img, .hist-card img, .ep-row-thumb img,
 .tl-card img, .history-row img, .dl-row img, .suggest-item img {
   background: linear-gradient(160deg, #262628, #141416);
 }
 html[data-theme="light"] .card img, html[data-theme="light"] .yt-thumb img,
-html[data-theme="light"] .ep-thumb img, html[data-theme="light"] .tl-card img,
+html[data-theme="light"] .ep-row-thumb img, html[data-theme="light"] .tl-card img,
 html[data-theme="light"] .history-row img, html[data-theme="light"] .dl-row img,
 html[data-theme="light"] .suggest-item img {
   background: linear-gradient(160deg, #e8e8ed, #d4d4d9);

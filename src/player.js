@@ -1,4 +1,4 @@
-/* AniStation v0.4.8 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.4.9 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the

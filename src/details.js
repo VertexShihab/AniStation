@@ -96,9 +96,9 @@
     updateLikeButtons();
     renderTabs();
     renderEpisodeList();
-    // watch order / recommendations / relations / characters
-    fillCards(elsD.cardsWatchOrder, d.watchOrder || []);
-    elsD.woEmpty.classList.toggle("hidden", (d.watchOrder || []).length > 0);
+    // watch order (same row shell as the episodes list, v0.4.9) /
+    // recommendations / relations / characters
+    renderWatchOrder(d.watchOrder || []);
     fillCards(elsD.cardsRecs, (d.recommendations || []).map((r) => r.anime || r));
     elsD.recsEmpty.classList.toggle("hidden", (d.recommendations || []).length > 0);
     fillCards(elsD.cardsRelations, (d.relations || []).map((r) => r.anime || r));
@@ -231,11 +231,17 @@
   elsD.tabWatchOrder.onclick = () => { activeTab = "watchorder"; renderTabs(); };
   elsD.tabMoreLike.onclick = () => { activeTab = "morelike"; renderTabs(); };
 
-  /* episode grid (v0.4.8, workstream A): the vertical list of rows
-   * is now a responsive grid of cards — same data, same actions.
-   * Thumb (16:9) carries EP badge + duration chip + progress
-   * hairline; title + "Watched" meta below; kebab top-right on the
-   * thumb; whole card clicks to play; Enter/Space plays from the
+  /* episode rows (v0.4.9): the picked design (mockup 3B) — compact
+   * two-column rows: a tiny square cover thumb, "Episode N",
+   * duration + a play circle. The grid starts LOWER (32px of clear
+   * space below the Sub/Dub pills, in styles.css).
+   * No episode subtitles: the API gives no episode titles, so the
+   * title is only "Episode N". The thumb is the anime cover — the
+   * same image for every episode, because the API has no per-episode
+   * thumbnails; nothing here fakes distinct stills.
+   * Kept from the v0.4.8 cards: watched state, resume progress as a
+   * thin red hairline on the row's bottom edge, kebab menu (Download
+   * / Mark watched), click to play. Enter/Space plays from the
    * keyboard (role=button + tabindex). */
   function renderEpisodeList() {
     const counts = epCounts();
@@ -258,22 +264,57 @@
       const dur = durMin * 60;
       const pct = dur > 0 && prog > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
       const barPct = isWatched ? 100 : pct;
-      const card = document.createElement("div");
-      card.className = "ep-card" + (isWatched ? " watched" : "");
-      card.setAttribute("role", "button");
-      card.setAttribute("tabindex", "0");
-      card.setAttribute("aria-label", `Play episode ${ep}${isWatched ? " (watched)" : ""}`);
-      card.innerHTML = `<div class="ep-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy"><span class="ep-badge">EP ${ep}</span>${durMin ? `<span class="ep-dur">${durMin} min</span>` : ""}<div class="ep-play"><span>${ICO.play}</span></div><button class="kebab" aria-label="More options">${ICO.more}</button>${barPct > 0 ? `<div class="ep-prog"><i style="width:${barPct}%"></i></div>` : ""}</div>
-        <div class="ep-card-title">Episode ${ep}</div>
-        ${isWatched ? `<div class="ep-card-meta">Watched</div>` : ""}`;
-      card.onclick = () => playEpisode(ep);
-      card.onkeydown = (e) => {
+      const left = !isWatched && prog > 0 && dur > 0
+        ? `${Math.max(1, Math.ceil((dur - prog) / 60))} min left` : "";
+      const row = document.createElement("div");
+      row.className = "ep-row" + (isWatched ? " watched" : "");
+      row.setAttribute("role", "button");
+      row.setAttribute("tabindex", "0");
+      row.setAttribute("aria-label", `Play episode ${ep}${isWatched ? " (watched)" : ""}`);
+      row.innerHTML = `<span class="ep-row-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy"></span>
+        <span class="ep-row-main"><span class="ep-row-title">Episode ${ep}</span>${isWatched ? `<span class="ep-row-meta">Watched</span>` : left ? `<span class="ep-row-meta">${left}</span>` : ""}</span>
+        ${durMin ? `<span class="ep-row-dur">${durMin} min</span>` : ""}
+        <button class="ep-row-kebab kebab" aria-label="More options">${ICO.more}</button>
+        <span class="ep-row-play" aria-hidden="true">${ICO.play}</span>
+        ${barPct > 0 ? `<span class="ep-prog"><i style="width:${barPct}%"></i></span>` : ""}`;
+      row.onclick = () => playEpisode(ep);
+      row.onkeydown = (e) => {
         if (e.target.closest(".kebab")) return;
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playEpisode(ep); }
       };
-      card.querySelector(".kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
-      elsD.epList.appendChild(card);
+      row.querySelector(".ep-row-kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
+      elsD.epList.appendChild(row);
     }
+  }
+  /* Watch order uses the same row shell as the episodes list
+   * (v0.4.9): tiny thumb, title, muted meta built from the same
+   * data the old anime cards showed (status · score · Ep N), and a
+   * chevron that opens the anime's details — the same destination
+   * as clicking the old card. No duration: an anime entry has none.
+   * No kebab: watch-order entries have no episode actions. */
+  function renderWatchOrder(items) {
+    const list = (items || []).filter((it) => settings.adult || !it.adult);
+    elsD.cardsWatchOrder.innerHTML = "";
+    elsD.woEmpty.classList.toggle("hidden", list.length > 0);
+    list.forEach((it) => {
+      const metaParts = [];
+      if (it.status) metaParts.push(esc(it.status));
+      if (it.averageScore) metaParts.push(`${ICO.starFill} ${it.averageScore / 10}`);
+      if (it.episodeNumber) metaParts.push(`Ep ${esc(String(it.episodeNumber))}`);
+      const meta = metaParts.join(" · ");
+      const row = document.createElement("div");
+      row.className = "ep-row wo-row";
+      row.setAttribute("role", "button");
+      row.setAttribute("tabindex", "0");
+      row.setAttribute("aria-label", `Open ${titleOf(it)}`);
+      row.innerHTML = `<span class="ep-row-thumb"><img src="${esc(imgUrl(coverOf(it)))}" data-raw="${esc(coverOf(it))}" alt="" loading="lazy"></span>
+        <span class="ep-row-main"><span class="ep-row-title">${esc(titleOf(it))}</span>${meta ? `<span class="ep-row-meta">${meta}</span>` : ""}</span>
+        <span class="ep-row-open" aria-hidden="true">${ICO.chevronRight}</span>`;
+      const open = () => openDetails(it.anilistId);
+      row.onclick = open;
+      row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+      elsD.cardsWatchOrder.appendChild(row);
+    });
   }
   elsD.epSub.onclick = () => { currentType = "sub"; renderEpisodeList(); };
   elsD.epDub.onclick = () => { currentType = "dub"; renderEpisodeList(); };

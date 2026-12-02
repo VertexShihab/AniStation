@@ -1,6 +1,6 @@
 [package]
 name = "anistation-desktop"
-version = "0.4.8"
+version = "0.4.9"
 edition = "2021"
 description = "AniStation — Tauri v2 port of the AniStation Android app (v3.5.1). Home, search, details, episode list and HLS playback via the open.anistation.top API."
 license = "MIT"
