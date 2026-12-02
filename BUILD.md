@@ -6,8 +6,11 @@ APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 46829146381 SUCCEEDED, 18m 40s). v0.4.3 was never pushed separately — its
 changes ship inside v0.4.4. v0.4.4 pushed to GitHub + tagged (2026-12-02;
 build run 46850920742, https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46850920742).
-v0.4.5 pushed to GitHub + tagged (2026-12-02); Windows build running
-(run ID recorded below).
+v0.4.5 pushed to GitHub + tagged (2026-12-02); Windows build run
+46880008067 in progress (https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46880008067).
+All older releases/tags were removed before this tag (2026-12-02):
+no GitHub releases existed; remote tags v0.2.0, v0.2.1, v0.3.1,
+v0.4.1, v0.4.2, v0.4.4 deleted — v0.4.5 is now the only tag.
 No GitHub release, no Drive/Muse-storage upload.**
 
 ## Status: v0.4.5 — rename to "AniStation", Google login fixes, profile pic, minimal player bar, VLC keys, polish (2026-12-02)
