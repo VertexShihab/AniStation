@@ -1,10 +1,11 @@
 /* AniStation v0.4.0 — ONE consistent premium SVG icon set.
  * 24x24 viewBox, stroke 1.75, round caps + joins, stroke="currentColor",
  * fill="none" — except heart / flame / star, which are filled when active
- * (heartFill / flameFill / starFill). NO text glyphs anywhere in the UI;
- * every icon in the app comes from ICO. The Google "G" is the real
- * four-colour mark (ICO.google); the app logo is the real APK icon image
- * (assets/icon.png), never a text "A".
+ * (heartFill / flameFill / starFill), and refresh, which is bold (2.2)
+ * by design — redrawn from the user's picked refresh.png. NO text glyphs
+ * anywhere in the UI; every icon in the app comes from ICO. The Google "G"
+ * is the real four-colour mark (ICO.google); the app logo is the real APK
+ * icon image (assets/icon.png), never a text "A".
  * Loaded before app.js / player.js / settings.js. Elements with
  * data-ico="<name>" in index.html are filled in automatically. */
 const _svgStroke = (inner) =>
@@ -25,7 +26,14 @@ const ICO = {
   chevronLeft: _svgStroke(`<polyline points="15 18 9 12 15 6"/>`),
   chevronRight: _svgStroke(`<polyline points="9 18 15 12 9 6"/>`),
   chevronDown: _svgStroke(`<polyline points="6 9 12 15 18 9"/>`),
-  refresh: _svgStroke(`<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>`),
+  /* Refresh — redrawn from the user's picked refresh.png (v0.5.1
+   * follow-up). Bold circular arrow: two hooked arms chasing each other
+   * in a near-circle. Deliberately thicker than the 1.75 family stroke
+   * (2.2) to match the source; round caps/joins. currentColor keeps it
+   * theme-aware (dark glyph on light theme, light glyph on dark theme).
+   * The thin double-arrow alternative (arrows.png) was rejected by the
+   * user — do NOT use it. */
+  refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.9 7.4L15.9 1.7L21.9 1L19.9 4.9A10.5 10.5 0 0 1 14.3 22.4"/><path d="M8 17.5L8 22L1.9 22L4.7 19.6A10.5 10.5 0 0 1 12 1.5"/></svg>`,
   search: _svgStroke(`<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>`),
   /* ---- playback ---- */
   play: _svgStroke(`<polygon points="7 4.5 20 12 7 19.5 7 4.5"/>`),

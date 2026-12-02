@@ -1,4 +1,4 @@
-/* AniStation v0.5.0 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.5.1 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -111,6 +111,7 @@
   let sheetOpen = false;
   let subTracks = [];        // {label, lang, url, el}
   let subIndex = -1;
+  let lastSubIndex = -1;     // last subtitle track that was showing — CC toggle restores it
   let currentProvider = null;
   let miniMode = false;
   let holdTimer = 0, holding = false, downAt = 0;
@@ -278,6 +279,7 @@
     pendingResume = 0;
     subTracks = [];
     subIndex = -1;
+    lastSubIndex = -1;
     video.querySelectorAll("track").forEach((t) => t.remove());
     // Prefetched servers/sources (details page warmed them) — use them
     // when fresh, otherwise fetch normally.
@@ -471,6 +473,7 @@
   function renderSubtitleTracks(tracks) {
     subTracks = tracks.map((tr) => ({ ...tr, el: null }));
     subIndex = -1;
+    lastSubIndex = -1;
     // restore per-anime subtitle choice, else the track flagged default
     const want = perAnime().sub;
     let idx = -1;
@@ -487,6 +490,7 @@
   async function selectSubtitle(idx, tried) {
     tried = tried || new Set();
     subIndex = idx;
+    if (idx >= 0) lastSubIndex = idx; // remember the track CC restores
     video.querySelectorAll("track").forEach((t) => t.remove());
     if (idx < 0) {
       perAnime().sub = null; savePerAnime();
@@ -533,6 +537,26 @@
     else if (got >= 0) toast(`Subtitles: ${subTracks[got].label || subTracks[got].lang}`);
     // got < 0 with next >= 0: selectSubtitle already toasted the
     // "unavailable" message — do not toast twice.
+    return got;
+  }
+  /* CC button (v0.5.1): toggles subtitles OFF/ON only — it never
+   * changes the track. Turning back on restores the last track that
+   * was showing (lastSubIndex, kept up to date by selectSubtitle),
+   * else the default track. Track selection stays in the settings
+   * Subtitles picker and on the C/V keys (cycleSubtitle above). */
+  async function toggleSubtitles() {
+    if (!subTracks.length) { toast("No subtitles available"); return -1; }
+    if (subIndex >= 0) {
+      const got = await selectSubtitle(-1);
+      toast("Subtitles off");
+      return got;
+    }
+    const idx = lastSubIndex >= 0 && lastSubIndex < subTracks.length
+      ? lastSubIndex
+      : subTracks.findIndex((t) => t.default);
+    const pick = idx >= 0 ? idx : 0;
+    const got = await selectSubtitle(pick);
+    if (got >= 0) toast(`Subtitles: ${subTracks[got].label || subTracks[got].lang}`);
     return got;
   }
 
@@ -840,7 +864,7 @@
       else await video.requestPictureInPicture();
     } catch (e) { toast("Picture-in-picture unavailable"); }
   };
-  q("#btnCC").onclick = () => { cycleSubtitle().then(() => { if (sheetOpen) renderSheet(true); }); };
+  q("#btnCC").onclick = () => { toggleSubtitles().then(() => { if (sheetOpen) renderSheet(true); }); };
   q("#btnGear").onclick = () => (sheetOpen ? closeSheet() : openSheet());
   q("#playerRetry").onclick = () => {
     hideError();

@@ -8,13 +8,21 @@
  * v0.5.0: episode RANGE picker (Option 4, picked by the user) — a
  * dropdown at the far right of the tabs row. Ranges come from
  * episodeRanges.js, derived at render time from the live episode
- * count, so new episodes grow the list on their own. */
+ * count, so new episodes grow the list on their own.
+ * v0.5.1: AniFam-style episodes header row ("Episodes · N episodes"
+ * + a Search episode box + the range dropdown, directly above the
+ * episode rows). The range picker MOVED here from the tabs row.
+ * Search matches the episode number as a substring ("11" finds
+ * 11, 110-119, 111...) across ALL episodes of the current Sub/Dub
+ * list and ignores the range while a query is active; clearing the
+ * search restores the range view. */
 (function () {
   let currentDetails = null;
   let currentType = "sub";
   let currentEp = 1;
   let activeTab = "episodes";
   let currentRangeStart = 1;
+  let epQuery = "";
 
   const elsD = {};
   ["detailsLoading","detailsError","detailsBody","dCover","dTitle","dMeta","dSubMeta",
@@ -23,6 +31,7 @@
    "cardsWatchOrder","woEmpty","tabEpisodes","tabWatchOrder","tabMoreLike",
    "tabBodyEpisodes","tabBodyWatchOrder","tabBodyMoreLike","epSub","epDub",
    "epList","bulkBox","bulkFrom","bulkTo","bulkStart","bulkCancel",
+   "epSearch","epCount",
    "cardsRecs","recsEmpty","cardsRelations","cardsChars","secRelations","secChars",
    "epRangeWrap","epRangeBtn","epRangeLabel","epRangeMenu"
   ].forEach((id) => { elsD[id] = $(id); });
@@ -66,6 +75,9 @@
     activeTab = "episodes";
     // Restore the last range picked for this anime (1-99 by default).
     currentRangeStart = Number(store.get(`as_ep_range_${d.anilistId}`, 1)) || 1;
+    // A fresh anime starts with no episode search.
+    epQuery = "";
+    if (elsD.epSearch) elsD.epSearch.value = "";
     hideLoading(elsD.detailsLoading);
     elsD.detailsBody.classList.remove("hidden");
     elsD.dCover.src = imgUrl(coverOf(d));
@@ -240,8 +252,10 @@
   elsD.tabWatchOrder.onclick = () => { activeTab = "watchorder"; renderTabs(); };
   elsD.tabMoreLike.onclick = () => { activeTab = "morelike"; renderTabs(); };
 
-  /* episode range picker (v0.5.0, Option 4): a dropdown at the far
-   * right of the tabs row. Ranges are derived at render time from
+  /* episode range picker (v0.5.0, Option 4): a dropdown in the
+   * episodes header row, next to the Search episode box (v0.5.1:
+   * MOVED here from the far right of the tabs row, to match
+   * AniFam's layout). Ranges are derived at render time from
    * the LIVE episode count for the current audio track
    * (episodeRanges.js) — never hardcoded — so when new episodes
    * arrive the new range appears on its own. The picker is shown
@@ -331,6 +345,38 @@
    * thin red hairline on the row's bottom edge, kebab menu (Download
    * / Mark watched), click to play. Enter/Space plays from the
    * keyboard (role=button + tabindex). */
+  /* episode search (v0.5.1, AniFam-style): live substring match on
+   * the episode NUMBER ("11" finds 11, 110-119, 111...) across ALL
+   * episodes of the current Sub/Dub list. While a query is active
+   * the range filter is ignored (the range itself is untouched —
+   * picking a range never clears the search, and clearing the
+   * search restores the range view). */
+  function visibleEpisodes() {
+    const n = epCounts()[currentType];
+    if (epQuery) {
+      const out = [];
+      for (let ep = 1; ep <= n; ep++) if (String(ep).includes(epQuery)) out.push(ep);
+      return out;
+    }
+    const range = resolveRange();
+    if (!range) return [];
+    const out = [];
+    for (let ep = range.start; ep <= range.end; ep++) out.push(ep);
+    return out;
+  }
+  elsD.epSearch.addEventListener("input", () => {
+    epQuery = elsD.epSearch.value.trim();
+    renderEpisodeList();
+  });
+  elsD.epSearch.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      elsD.epSearch.value = "";
+      epQuery = "";
+      renderEpisodeList();
+    }
+  });
+
   function renderEpisodeList() {
     const counts = epCounts();
     const n = counts[currentType];
@@ -341,14 +387,16 @@
     renderRangePicker();
     elsD.epList.innerHTML = "";
     if (n === 0) {
+      elsD.epCount.textContent = "0 episodes";
       elsD.epList.innerHTML = `<span class="muted">No ${currentType} episodes available.</span>`;
       return;
     }
-    const range = resolveRange();
+    const eps = visibleEpisodes();
+    elsD.epCount.textContent = epQuery ? `${eps.length} of ${n} episodes` : `${n} episodes`;
     const watched = store.get(`as_watched_${currentDetails.anilistId}`, []);
     const cover = coverOf(currentDetails);
     const durMin = currentDetails.duration || 0;
-    for (let ep = range.start; ep <= range.end; ep++) {
+    for (const ep of eps) {
       const isWatched = watched.includes(ep);
       const prog = getProgress(currentDetails.anilistId, ep);
       const dur = durMin * 60;

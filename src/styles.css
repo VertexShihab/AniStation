@@ -341,6 +341,7 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
   background: var(--card2); color: var(--text); border: 1px solid var(--line);
   padding: 8px 14px; border-radius: 18px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .range-btn:hover { background: var(--card); }
+.range-btn > span { display: flex; line-height: 0; }
 .range-btn svg { width: 16px; height: 16px; color: var(--muted); transition: transform .18s ease; }
 .range-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
 .ep-range-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 260;
@@ -355,6 +356,28 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
   padding: 9px 12px; border-radius: 8px; font-size: 14px; cursor: pointer; }
 .ep-range-item:hover, .ep-range-item:focus-visible { background: var(--card2); outline: none; }
 .ep-range-item.active { font-weight: 700; background: var(--card2); }
+
+/* ---------- episodes header row (v0.5.1, AniFam-style) ----------
+ * "Episodes · N episodes" on the left; Search episode box + range
+ * dropdown on the right, directly above the episode rows — the
+ * same header AniFam's details page has. The range picker MOVED
+ * here from the tabs row (v0.5.0 had it at the far right of the
+ * tabs); the menu still drops below the button. The wrap's
+ * margin-left: auto belongs to the tools span now, not the wrap. */
+.ep-list-head { display: flex; align-items: center; gap: 12px; margin: 2px 0 14px; }
+.ep-list-title { font-size: 17px; font-weight: 700; }
+.ep-list-title .muted { font-size: 13px; font-weight: 400; margin-left: 2px; }
+.ep-list-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.ep-list-head .ep-range-wrap { margin-left: 0; }
+.ep-search { display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+  padding: 7px 12px; width: 200px; }
+.ep-search:focus-within { border-color: var(--muted); }
+.ep-search > span { display: flex; line-height: 0; }
+.ep-search svg { width: 16px; height: 16px; color: var(--muted); flex: 0 0 auto; }
+.ep-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: none;
+  background: transparent; color: var(--text); font-size: 14px; padding: 0; }
+.ep-search input::placeholder { color: var(--muted); }
 .details-sections { margin-top: 26px; }
 .sec { margin-bottom: 26px; }
 .sec h3 { font-size: 17px; margin-bottom: 10px; }
@@ -777,16 +800,23 @@ html[data-theme="light"] .tb-btn:hover { background: rgba(0,0,0,.06); color: var
 #menuBtn { color: var(--muted); margin-right: 10px; }
 #menuBtn svg { width: 16px; height: 12px; }
 /* Brand: real APK icon 32px + "AniStation" Inter ExtraBold 17,
- * theme text. Gap logo->wordmark 10px; gap wordmark->back 108px
- * (glyph to glyph — 92px from the wordmark end to the back button,
- * whose 6px chevron sits 15px inside its 36px hitbox). */
+ * theme text. Gap logo->wordmark 10px; gap wordmark->back 92px
+ * (glyph to glyph — 76px from the wordmark end to the back button,
+ * whose 6px chevron sits 15px inside its 36px hitbox). v0.5.1:
+ * 92px -> 76px — the nav cluster moves 16px left, as asked. */
 .tb-brand { display: flex; align-items: center; gap: 10px; cursor: pointer;
-  padding: 0; margin-right: 92px; flex: 0 0 auto; }
+  padding: 0; margin-right: 76px; flex: 0 0 auto; }
 .tb-brand .logo-img { width: 32px; height: 32px; border-radius: 7px; }
 .tb-brand .logo-word { font-size: 17px; font-weight: 800; letter-spacing: 0; color: var(--text); }
 /* Nav: 36x36 hitboxes, 40px pitch (4px gaps), Lucide chevrons
  * rendered at 24px so the glyph measures 6x12 as in the real app;
- * refresh glyph 16px (measured 14x14). */
+ * refresh glyph 16px (measured 14x14).
+ * v0.5.1 LEVEL FIX: the glyphs measured 2px above the bar centre
+ * (cy 29.5 vs 31.5) while the logo/avatar sat on it — the inline
+ * [data-ico] span put the SVG on the text baseline, leaving
+ * descender space below it inside the button. The span is now a
+ * flex box, so the SVG is truly centred in its 36px hitbox. */
+.tb-btn > span { display: flex; align-items: center; justify-content: center; line-height: 0; }
 #backBtn, #fwdBtn { margin-right: 4px; }
 #backBtn svg, #fwdBtn svg { width: 24px; height: 24px; }
 #refreshBtn { margin-right: 17px; } /* glyph-to-pill gap 28px measured */
@@ -800,10 +830,10 @@ html[data-theme="light"] .tb-btn:hover { background: rgba(0,0,0,.06); color: var
  * the form is a 36px circle — the same hitbox as the other
  * title-bar buttons — and the toggle reads as a plain icon button
  * both collapsed and at the left end of the open pill. Open it is
- * 42px tall, 400px wide (v0.4.8: down from 560px — the old bar was
- * far wider than a search field needs), theme card surface with a
- * hairline border. max-width 38vw + flex-shrink keep it inside the
- * 960px min window: at 960px it caps at ~365px and shrinks further
+ * 42px tall, 320px wide (v0.5.1: down from 400px — the bar was
+ * still wider than a search field needs), theme card surface with a
+ * hairline border. max-width 30vw + flex-shrink keep it inside the
+ * 960px min window: at 960px it caps at ~288px and shrinks further
  * instead of pushing the avatar / window controls off-screen.
  * Animation (v0.4.8): ease-out-expo cubic-bezier(.16, 1, .3, 1) —
  * fast start, long soft settle, no overshoot so the bar never
@@ -818,7 +848,7 @@ html[data-theme="light"] .tb-btn:hover { background: rgba(0,0,0,.06); color: var
   border-radius: 50%; border: 1px solid transparent; background: transparent;
   transition: width 280ms cubic-bezier(.16, 1, .3, 1), border-radius 280ms cubic-bezier(.16, 1, .3, 1),
     background 160ms ease, border-color 160ms ease; }
-.tb-search.open { width: 400px; max-width: 38vw; height: 42px;
+.tb-search.open { width: 320px; max-width: 30vw; height: 42px;
   border-radius: 21px; border-color: var(--line); background: var(--card);
   transition: width 340ms cubic-bezier(.16, 1, .3, 1), border-radius 340ms cubic-bezier(.16, 1, .3, 1),
     background 160ms ease, border-color 160ms ease; }

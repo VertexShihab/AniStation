@@ -67,7 +67,7 @@
     </div>
     <div class="side-foot">
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation v0.5.0</div>
+      <div class="side-version">AniStation v0.5.1</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -147,13 +147,19 @@
           <button id="tabEpisodes" class="tab active">Episodes</button>
           <button id="tabWatchOrder" class="tab">Watch order</button>
           <button id="tabMoreLike" class="tab">More like this</button>
-          <div class="ep-range-wrap" id="epRangeWrap">
-            <button id="epRangeBtn" class="range-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Episode range"><span id="epRangeLabel">1-99</span><span data-ico="chevronDown"></span></button>
-            <div id="epRangeMenu" class="ep-range-menu hidden" role="menu" aria-label="Episode ranges"></div>
-          </div>
         </div>
         <div id="tabBodyEpisodes" class="tab-body">
           <div class="ep-head"><span class="ep-toggle"><button id="epSub" class="chip active">Sub</button><button id="epDub" class="chip">Dub</button></span><span id="bulkBox" class="bulk-box hidden"><label>Ep <input id="bulkFrom" type="number" min="1" value="1"></label>–<label>Ep <input id="bulkTo" type="number" min="1" value="1"></label><button id="bulkStart" class="btn small">Download range</button><button id="bulkCancel" class="btn small" aria-label="Cancel"><span data-ico="x"></span></button></span></div>
+          <div class="ep-list-head">
+            <span class="ep-list-title">Episodes <span id="epCount" class="muted"></span></span>
+            <span class="ep-list-tools">
+              <span class="ep-search"><span data-ico="search"></span><input id="epSearch" type="text" placeholder="Search episode" aria-label="Search episode" autocomplete="off"></span>
+              <div class="ep-range-wrap" id="epRangeWrap">
+                <button id="epRangeBtn" class="range-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Episode range"><span id="epRangeLabel">1-99</span><span data-ico="chevronDown"></span></button>
+                <div id="epRangeMenu" class="ep-range-menu hidden" role="menu" aria-label="Episode ranges"></div>
+              </div>
+            </span>
+          </div>
           <div id="epList" class="ep-list"></div>
         </div>
         <div id="tabBodyWatchOrder" class="tab-body hidden"><div class="ep-list" id="cardsWatchOrder"></div><p id="woEmpty" class="muted hidden">No watch order for this anime.</p></div>

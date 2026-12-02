@@ -24,9 +24,10 @@ from the APK analysis and the verified live API map in `../anistation/`
 | v0.4.8 | 2026-12-02 | Episodes in a grid; smaller search bar, smoother animation; repo cleaned up |
 | v0.4.9 | 2026-12-03 | Episodes as compact two-column rows (picked 3B design); grid starts lower |
 | v0.5.0 | 2026-12-03 | Episode range picker (1-99, 100-199, …) — ranges auto-generated from the episode count, so new episodes add new ranges automatically |
+| v0.5.1 | 2026-12-03 | Episode search in the Episodes header (range dropdown moved next to it); nav buttons moved left + levelled; title-bar search bar smaller (320px); CC button toggles subtitles on/off only; new bold refresh icon |
 
 Releases live at
-https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.0 is
+https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.1 is
 the latest. Full per-version detail is in git history, not here.
 
 ## Build runs
