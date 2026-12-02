@@ -5,8 +5,8 @@ APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 `API_MAP.md`). **v0.4.2 pushed to GitHub + tagged (2026-12-02; build run
 46829146381 SUCCEEDED, 18m 40s). v0.4.3 was never pushed separately — its
 changes ship inside v0.4.4. v0.4.4 pushed to GitHub + tagged (2026-12-02;
-build run to be recorded below). No GitHub release, no Drive/Muse-storage
-upload.**
+build run 46850920742, https://github.com/VertexShihab/AniStation-Desktop/actions/runs/46850920742).
+No GitHub release, no Drive/Muse-storage upload.**
 
 ## Status: v0.4.4 — ytm-rs title bar rebuild + uniform 64px bar, plum removed (2026-12-02)
 
