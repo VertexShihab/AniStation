@@ -9,18 +9,24 @@
 <script src="vendor/hls.min.js"></script>
 </head>
 <body>
-<!-- Frameless window (v0.3.0): the app draws its own titlebar, Spotify-style.
-     The title area is the drag region; the buttons are not draggable. -->
+<!-- Frameless window (v0.3.0): the app draws its own titlebar, YouTube
+     Music-style (v0.4.2): hamburger + AniStation logo in the bar, then
+     back / forward / refresh, CENTERED search, avatar, min / max / close.
+     Drag (v0.4.2): the whole bar is a drag region EXCEPT the interactive
+     controls themselves. v0.4.0 marked the search + right containers
+     non-draggable, which left almost no grabbable pixels — that is why
+     the window could not be moved on a real PC. -->
 <header id="titlebar" data-tauri-drag-region>
   <button id="menuBtn" class="tb-btn" data-tauri-drag-region="false" title="Menu" aria-label="Menu"><span data-ico="menu"></span></button>
+  <div class="tb-brand" id="brand" data-tauri-drag-region="false"><img class="logo-img" src="assets/icon.png" alt=""><span class="logo-word">AniStation</span></div>
   <button id="backBtn" class="tb-btn" data-tauri-drag-region="false" title="Back (Alt+Left)" aria-label="Back"><span data-ico="chevronLeft"></span></button>
   <button id="fwdBtn" class="tb-btn" data-tauri-drag-region="false" title="Forward" aria-label="Forward"><span data-ico="chevronRight"></span></button>
   <button id="refreshBtn" class="tb-btn" data-tauri-drag-region="false" title="Refresh (Ctrl+R)" aria-label="Refresh"><span data-ico="refresh"></span></button>
-  <div class="tb-search side-search" data-tauri-drag-region="false">
-    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off" aria-label="Search anime">
-    <div id="suggestBox" class="suggest hidden"></div>
+  <div class="tb-search side-search">
+    <input id="searchInput" type="text" placeholder="Search anime…" autocomplete="off" aria-label="Search anime" data-tauri-drag-region="false">
+    <div id="suggestBox" class="suggest hidden" data-tauri-drag-region="false"></div>
   </div>
-  <div class="tb-right" data-tauri-drag-region="false">
+  <div class="tb-right">
     <button id="tbAvatarBtn" class="tb-avatar" title="Your profile" aria-label="Your profile"><span id="tbAvatar"></span></button>
     <div class="tb-win">
       <button id="winMin" class="win-btn" title="Minimize" aria-label="Minimize"></button>
@@ -35,7 +41,9 @@
 
 <div id="shell" class="hidden">
   <aside id="sidebar">
-    <div class="side-logo" id="brand"><img class="logo-img" src="assets/icon.png" alt=""><span class="logo-word">AniStation</span></div>
+    <!-- No logo here any more (v0.4.2): it lives in the titlebar next
+         to the hamburger, like YouTube Music — so it shows in both
+         the expanded sidebar and the collapsed icon rail. -->
     <nav id="sideNav">
       <button class="side-nav-btn active" data-nav="home"><span class="nav-ico" data-ico="home"></span><span class="nav-lbl">Home</span></button>
       <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico" data-ico="schedule"></span><span class="nav-lbl">Schedule</span></button>
@@ -49,7 +57,7 @@
     </div>
     <div class="side-foot">
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation Desktop v0.4.1</div>
+      <div class="side-version">AniStation Desktop v0.4.2</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -230,8 +238,15 @@
 <!-- Kebab menu (episode rows) -->
 <div id="kebabMenu" class="menu-pop hidden"></div>
 
-<!-- Auth screen (Route$Auth): shown on first launch and from You > Sign in -->
+<!-- Auth screen (Route$Auth): shown on first launch and from You > Sign in.
+     Full-screen, no titlebar — the screen itself is the drag region
+     (v0.4.2), so the window can always be moved from here. -->
 <div id="authScreen" class="hidden">
+  <!-- v0.4.2: NO data-tauri-drag-region here. The native drag-region
+       attribute swallowed mousedowns on the buttons inside it (the
+       "Create my account" button never got its click), so dragging is
+       done ONLY by the pointerdown handler in auth.js, which excludes
+       buttons / inputs / textareas and calls startDragging() itself. -->
   <div class="auth-card">
     <div class="sheet-logo"><img class="logo-img-lg" src="assets/icon.png" alt=""></div>
     <div class="auth-name">AniStation</div>
@@ -256,6 +271,7 @@
       <div class="spinner" style="margin: 10px auto;"></div>
       <p>Waiting for Google sign-in in your browser…</p>
       <p id="authGoogleMsg" class="muted small"></p>
+      <p class="muted small">If the browser shows a Google error page, Cancel below and use a local account instead — Google sign-in needs AniStation's server to finish.</p>
       <button class="btn pill block" id="authGoogleCancel">Cancel</button>
     </div>
     <div id="authGoogleFail" class="hidden">

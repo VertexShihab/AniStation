@@ -383,8 +383,15 @@ pub async fn proxy_base(state: State<'_, AppState>) -> Result<String, String> {
 pub async fn open_url(_app: AppHandle, url: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
+        // v0.4.2: NEVER route a URL through `cmd /C start` — cmd splits
+        // the command line on `&`, so every OAuth query param after the
+        // first `&` was eaten and Google saw only `?client_id=...`
+        // ("Required parameter is missing: response_type", the exact
+        // error the user hit on his PC). rundll32 takes the URL as one
+        // argv element, so `&` survives intact. This also fixes every
+        // other open_url call with query params (revoke, tracker pages).
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
             .spawn()
             .map_err(|e| e.to_string())?;
     }

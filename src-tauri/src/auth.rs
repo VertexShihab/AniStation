@@ -27,6 +27,21 @@
 //!   exchange at Google will almost certainly fail with
 //!   `invalid_client`/`unauthorized_client`. That failure is reported
 //!   verbatim, never faked as a signed-in state.
+//! * v0.4.2, PROVEN (user's PC + live curl probe 2026-12-02): the
+//!   "response_type missing" error he saw was `open_url` routing the
+//!   auth URL through `cmd /C start` on Windows — cmd splits on `&`,
+//!   so Google received only `?client_id=...`. Fixed by opening URLs
+//!   with rundll32 (see `api::open_url`). The NEXT error is also
+//!   proven: with the URL intact, Google answers
+//!   `redirect_uri_mismatch` — this web client ID does not accept
+//!   `http://127.0.0.1:<port>` (only its registered redirect URIs). The
+//!   real Android app's callback is `https://anistation.top/oauth/
+//!   google/return` (AndroidManifest intent filter for
+//!   GoogleBrowserCallbackActivity), which only AniStation's server
+//!   can complete — and the server's browser-start endpoint path was
+//!   never found (~31 guesses, all 404). So desktop Google sign-in
+//!   cannot complete without the server; the local account is the
+//!   real path. The UI says this plainly.
 //! * No cloud backup/sync account endpoints are known; the local
 //!   profile is the real account.
 //!
@@ -257,6 +272,10 @@ pub(crate) struct GoogleState {
     /// "idle" — the code is delivered once — while `pending` is kept
     /// until `auth_google_exchange` consumes the verifier).
     code_delivered: bool,
+    /// The callback listener task, so `auth_google_cancel` can abort
+    /// it (v0.4.2: a flow whose browser errored never gets a callback,
+    /// and without this the stale `pending` blocked every retry).
+    task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
 /// Shared auth state (Google flow). Managed in `AppState`.
@@ -271,6 +290,7 @@ impl AuthState {
                 pending: None,
                 result: None,
                 code_delivered: false,
+                task: None,
             }),
         }
     }
@@ -428,18 +448,49 @@ fn enc(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
 }
 
+/// Build the Google authorization URL (v0.4.2: extracted so it can be
+/// unit-tested — the v0.4.1 URL was correct here, but `open_url` fed
+/// it through `cmd /C start` on Windows, which ate every param after
+/// the first `&` and Google answered "response_type missing").
+fn build_auth_url(redirect_uri: &str, challenge: &str, state: &str) -> String {
+    format!(
+        "{GOOGLE_AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=select_account",
+        enc(GOOGLE_CLIENT_ID),
+        enc(redirect_uri),
+        enc("openid email profile"),
+        enc(challenge),
+        enc(state),
+    )
+}
+
 /// Start Google sign-in: PKCE + localhost redirect listener + system
 /// browser. Returns `{ url, port }`. The frontend polls
 /// `auth_google_status` for the code.
+///
+/// NOTE (v0.4.2, proven): Google rejects this flow's redirect URI
+/// (`http://127.0.0.1:<port>`) with `redirect_uri_mismatch` — the APK's
+/// web client ID only accepts its registered URIs, and the real
+/// callback (`https://anistation.top/oauth/google/return`) belongs to
+/// AniStation's server. The flow is still attempted honestly (the
+/// browser shows Google's own error), and the frontend explains the
+/// block and offers the local account instead. A stale flow left over
+/// from a failed attempt is cancelled here first, so a retry works.
 #[tauri::command]
 pub async fn auth_google_start(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     {
-        let guard = state.auth.google.lock().await;
+        // Cancel any stale flow (e.g. the browser errored and never
+        // redirected back) instead of refusing the retry.
+        let mut guard = state.auth.google.lock().await;
         if guard.pending.is_some() {
-            return Err("a Google sign-in flow is already in progress".to_string());
+            if let Some(handle) = guard.task.take() {
+                handle.abort();
+            }
+            guard.pending = None;
+            guard.result = None;
+            guard.code_delivered = false;
         }
     }
     let verifier = pkce_verifier();
@@ -461,22 +512,20 @@ pub async fn auth_google_start(
     }
     // Accept exactly ONE callback connection, record code/error, then
     // stop listening (the listener is dropped when this task ends).
+    // The JoinHandle is kept so auth_google_cancel can abort it.
     let task_app = app.clone();
     let expected_state = flow_state.clone();
-    tauri::async_runtime::spawn(async move {
+    let handle = tauri::async_runtime::spawn(async move {
         let outcome = accept_google_callback(listener, &expected_state).await;
         let state = task_app.state::<AppState>();
         let mut guard = state.auth.google.lock().await;
         guard.result = Some(outcome);
     });
-    let url = format!(
-        "{GOOGLE_AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=select_account",
-        enc(GOOGLE_CLIENT_ID),
-        enc(&redirect_uri),
-        enc("openid email profile"),
-        enc(&challenge),
-        enc(&flow_state),
-    );
+    {
+        let mut guard = state.auth.google.lock().await;
+        guard.task = Some(handle);
+    }
+    let url = build_auth_url(&redirect_uri, &challenge, &flow_state);
     // Best effort: if the browser cannot be opened the frontend still
     // has the URL to show/copy.
     if let Err(e) = crate::api::open_url(app, url.clone()).await {
@@ -555,6 +604,24 @@ async fn accept_google_callback(
     Ok(code)
 }
 
+/// Cancel a Google sign-in flow in progress: aborts the localhost
+/// callback listener and clears the pending state, so a fresh attempt
+/// can start. Without this, a flow whose browser errored (Google
+/// shows the error page and never redirects back) left `pending` set
+/// and every retry answered "already in progress". The frontend calls
+/// this from Cancel, from the timeout, and when showing the fail panel.
+#[tauri::command]
+pub async fn auth_google_cancel(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state.auth.google.lock().await;
+    if let Some(handle) = guard.task.take() {
+        handle.abort();
+    }
+    guard.pending = None;
+    guard.result = None;
+    guard.code_delivered = false;
+    Ok(())
+}
+
 /// Poll the Google flow: `{ status: "pending"|"code"|"error"|"idle",
 /// code?, error? }`. A "code" is delivered ONCE, then status reads
 /// "idle" (the verifier is kept for `auth_google_exchange`).
@@ -591,6 +658,7 @@ pub async fn auth_google_exchange(
 ) -> Result<Value, String> {
     let pending = {
         let mut guard = state.auth.google.lock().await;
+        guard.task.take();
         guard.pending.take()
     };
     let Some(flow) = pending else {
@@ -739,6 +807,45 @@ mod tests {
         );
         // A generated verifier is 43 chars (32 random bytes, base64url).
         assert_eq!(pkce_verifier().len(), 43);
+    }
+
+    #[test]
+    fn auth_url_has_every_required_param() {
+        // v0.4.2 regression test: the URL must carry response_type=code
+        // and every other param Google requires — the user's PC error
+        // ("Required parameter is missing: response_type") was the URL
+        // being truncated by `cmd /C start`, not this construction,
+        // but this test pins the construction itself.
+        let url = build_auth_url(
+            "http://127.0.0.1:8765",
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "test-state",
+        );
+        assert!(url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+        for param in [
+            "client_id=801867429014-7q3lgpp400ld4prjhlqm7hdma62eqsip.apps.googleusercontent.com",
+            "redirect_uri=http%3A%2F%2F127.0.0.1%3A8765",
+            "response_type=code",
+            "scope=openid+email+profile",
+            "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "code_challenge_method=S256",
+            "state=test-state",
+            "access_type=offline",
+            "prompt=select_account",
+        ] {
+            assert!(url.contains(param), "auth URL is missing {param}");
+        }
+        // No raw `&` inside a value, and the query parses back cleanly.
+        let parsed = url::Url::parse(&url).expect("auth URL parses");
+        let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(
+            params.get("response_type").map(String::as_str),
+            Some("code")
+        );
+        assert_eq!(
+            params.get("redirect_uri").map(String::as_str),
+            Some("http://127.0.0.1:8765")
+        );
     }
 
     #[test]

@@ -161,6 +161,7 @@ fn main() {
             auth::auth_google_status,
             auth::auth_google_exchange,
             auth::auth_google_revoke,
+            auth::auth_google_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AniStation Desktop");

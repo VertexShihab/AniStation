@@ -235,6 +235,35 @@ html[data-theme="light"] .btn:hover { filter: brightness(0.96); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yt-meta .yt-score svg, .card .score svg, .meta-score svg { color: var(--amber); }
 
+/* ---------- Shorts-style shelves (v0.4.2) ----------
+ * Continue Watching / Trending / Popular / Top 10 are horizontal
+ * shelves of tall 2:3 portrait cards — like a YouTube Shorts row:
+ * poster art (anime covers are 2:3), title (max 2 lines) + one meta
+ * line below, no channel-avatar row. The Recent grid and the
+ * genre-filtered grid stay 16:9 grids. Hover arrows scroll the row. */
+.yt-shelf-wrap { position: relative; }
+.yt-shelf { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 12px;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.yt-shelf::-webkit-scrollbar { display: none; }
+.yt-short { flex: 0 0 160px; width: 160px; cursor: pointer; }
+.yt-short-thumb { position: relative; aspect-ratio: 2/3; border-radius: 12px; overflow: hidden; background: var(--card); }
+.yt-short-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
+.yt-short:hover .yt-short-thumb img { transform: scale(1.05); }
+.yt-short .yt-title { margin-top: 8px; }
+.yt-rank { position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,.82); color: #fff;
+  font-size: 13px; font-weight: 800; padding: 3px 9px; border-radius: 8px; }
+.yt-shelf-btn { position: absolute; top: 104px; width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--glass-fill-strong); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  opacity: 0; transition: opacity .18s ease; z-index: 2;
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4); }
+.yt-shelf-wrap:hover .yt-shelf-btn { opacity: 1; }
+.yt-shelf-btn.left { left: 2px; }
+.yt-shelf-btn.right { right: 2px; }
+.yt-shelf-btn svg { width: 20px; height: 20px; }
+
 /* --- real mascot loading image (APK asset) --- */
 .mascot-webp { width: 110px; height: 110px; object-fit: contain; }
 
@@ -604,6 +633,13 @@ body { display: flex; flex-direction: column; height: 100vh; }
 .tb-btn:hover { background: var(--card2); }
 .tb-btn.disabled { opacity: .28; cursor: default; }
 .tb-btn.disabled:hover { background: transparent; }
+/* Titlebar brand (v0.4.2, YouTube Music style): the logo sits in the
+ * titlebar next to the hamburger, not in the sidebar — so it is
+ * visible with the sidebar expanded AND collapsed. Click goes home. */
+.tb-brand { display: flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 2px 6px; flex: 0 0 auto; }
+.tb-brand .logo-img { width: 28px; height: 28px; border-radius: 7px; }
+.tb-brand .logo-word { font-size: 18px; font-weight: 800; letter-spacing: .3px; }
 /* Centered search: the sidebar search moved here (v0.3.1). The wrapper
  * stays .side-search so the suggestion dropdown + the outside-click
  * handler keep working; it is positioned relative for the dropdown. */

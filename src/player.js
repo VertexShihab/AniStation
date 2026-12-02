@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.1 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation Desktop v0.4.2 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -570,14 +570,25 @@
   function paintFullscreen() {
     q("#btnFull").innerHTML = fsOn ? ICO.fullscreenExit : ICO.fullscreen;
   }
-  /* Aspect ratio (v0.3.0, VLC-style): real video sizing — the wrap's
-   * aspect-ratio box changes and the video letterboxes inside it. */
+  /* Aspect ratio (v0.3.0, reworked v0.4.2): FULLSCREEN ONLY, and it
+   * REALLY changes the video. The old code only set an aspect-ratio
+   * on the wrap — but in fullscreen the browser's :fullscreen UA
+   * sheet pins the fullscreen element to 100%x100%, so the ratio did
+   * nothing and only the toast changed (the user's bug: "aspect ratio
+   * change hoy na"). Now the VIDEO element itself is resized per
+   * ratio (player.css .fs rules, object-fit: cover crops the source
+   * into the new frame) and the wrap gets a .fs class. In the
+   * windowed popup A does nothing, the aspect button is hidden, and
+   * the popup always stays 16:10. */
   function applyAspect() {
-    const r = settings.aspectRatio || "16:10";
+    const r = fsOn ? (settings.aspectRatio || "16:10") : "16:10";
     wrap.dataset.aspect = r;
+    wrap.classList.toggle("fs", fsOn);
     q("#btnAspect").textContent = r;
+    q("#btnAspect").classList.toggle("hidden", !fsOn);
   }
   function cycleAspect() {
+    if (!fsOn) return; // windowed popup: A does nothing (v0.4.2)
     const cur = settings.aspectRatio || "16:10";
     const next = ASPECTS[(ASPECTS.indexOf(cur) + 1) % ASPECTS.length];
     settings.aspectRatio = next;
@@ -656,9 +667,27 @@
     // Branches on our own fsOn flag, NOT document.fullscreenElement
     // (see above). Note: in this WebKitGTK the browser exits fullscreen
     // on F by itself, so this exit branch mainly serves the button.
+    // v0.4.2: a failed requestFullscreen MUST reset fsOn — the old code
+    // set fsOn=true optimistically and a rejected request (WebKitGTK
+    // requires the call inside the user-gesture handler, so the
+    // click path's 220ms timer breaks it; the F key works) left a
+    // stale fsOn=true: the aspect button showed in the windowed
+    // popup and F then "exited" a fullscreen that never existed.
     if (fsOn) { fsOn = false; document.exitFullscreen(); }
-    else { fsOn = true; wrap.requestFullscreen?.(); }
+    else {
+      let p = null;
+      try { p = wrap.requestFullscreen?.(); } catch { p = null; }
+      if (p && typeof p.catch === "function") {
+        fsOn = true;
+        p.catch(() => { fsOn = false; paintFullscreen(); applyAspect(); });
+      } else if (p) {
+        fsOn = true; // no promise to watch; fullscreenchange is the sync
+      } else {
+        fsOn = false; // no fullscreen API — stay windowed, stay honest
+      }
+    }
     paintFullscreen();
+    applyAspect(); // re-size the video for the new state (v0.4.2)
   }
   // Keep the fullscreen button in step with the real state. No
   // "Press Esc again" hint here: the exit event cannot tell an
@@ -670,6 +699,8 @@
     const fs = !!document.fullscreenElement;
     fsOn = fs;
     paintFullscreen();
+    applyAspect(); // video sizing + aspect button follow the real state
+    if (sheetOpen) renderSheet(true); // aspect row only in fullscreen
   });
   q("#btnPlay").onclick = togglePlay;
   q("#btnMute").onclick = () => {
@@ -930,8 +961,9 @@
     }
     // Server
     if (!ctx?.offline) html += setRow(ICO.server, "Server", currentProvider || "Auto", "server");
-    // Aspect ratio (VLC-style)
-    html += setRow(ICO.fullscreen, "Aspect ratio", settings.aspectRatio || "16:10", "aspect");
+    // Aspect ratio — fullscreen ONLY (v0.4.2): in the windowed popup
+    // A does nothing and the row is hidden, like the button.
+    if (fsOn) html += setRow(ICO.fullscreen, "Aspect ratio", settings.aspectRatio || "16:10", "aspect");
     // Download — not for downloaded copies.
     if (!ctx?.offline) html += setRow(ICO.download, "Download", "Available", "download");
     // Playback speed

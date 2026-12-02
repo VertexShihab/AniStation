@@ -1,4 +1,4 @@
-/* AniStation Desktop v0.4.1 — player styles ONLY.
+/* AniStation Desktop v0.4.2 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
  * Chrome (top/bottom bars) and the settings panel use the Liquid Glass
@@ -11,7 +11,8 @@
 /* --- wrap / video --- */
 #playerSlot { display: none; } /* details-page slot is only a hidden parking spot */
 #playerWrap { position: relative; background: #000; border-radius: 16px; overflow: hidden;
-  aspect-ratio: 16/9; max-height: 72vh; }
+  aspect-ratio: 16/9; max-height: 72vh;
+  display: flex; align-items: center; justify-content: center; /* centres the video when it is smaller than the wrap (v0.4.2 aspect) */ }
 #video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
 #video::cue { background: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
 
@@ -180,6 +181,20 @@
 #playerWrap[data-aspect="21:9"] { aspect-ratio: 21/9; }
 #playerWrap[data-aspect="1:1"] { aspect-ratio: 1/1; }
 #playerWrap[data-aspect="5:4"] { aspect-ratio: 5/4; }
+/* --- FULLSCREEN aspect ratios (v0.4.2): the wrap itself is the
+ * fullscreen element, so the browser's :fullscreen UA sheet pins it
+ * to 100%x100% and aspect-ratio on the wrap does nothing — that is
+ * why A only showed a toast and the video never changed. The VIDEO
+ * element is resized instead (object-fit: cover crops the source
+ * into the new frame, flex centres it in the wrap). 16:9 is the
+ * normal full frame (contain); the rest crop to their frame. --- */
+#playerWrap.fs #video { object-fit: cover; }
+#playerWrap.fs[data-aspect="16:9"] #video { width: 100%; height: 100%; object-fit: contain; }
+#playerWrap.fs[data-aspect="16:10"] #video { width: calc(100vh * 16 / 10); height: 100%; }
+#playerWrap.fs[data-aspect="21:9"] #video { width: 100%; height: calc(100vw * 9 / 21); }
+#playerWrap.fs[data-aspect="4:3"] #video { width: calc(100vh * 4 / 3); height: 100%; }
+#playerWrap.fs[data-aspect="1:1"] #video { width: 100vh; height: 100%; }
+#playerWrap.fs[data-aspect="5:4"] #video { width: calc(100vh * 5 / 4); height: 100%; }
 
 /* --- mini player: same video, re-parented --- */
 #miniPlayer #playerWrap { border-radius: 0; max-height: none; aspect-ratio: 16/9; }

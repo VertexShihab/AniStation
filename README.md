@@ -12,6 +12,29 @@ same position; time-to-first-frame 5.2 s with the details-page prefetch,
 8.4 s without it. The downloaded ep 1 (446 MB · 1080p) played offline at
 9:50/24:37 (v0.2.0) — see `screenshots/` and `BUILD.md`.
 
+**Round-6 (2026-12-02, v0.4.2, local only — screenshots first):** login
+root-caused — Windows `cmd /C start` ate every OAuth param after the
+first `&` (Google's "response_type missing"), fixed with rundll32; then
+proven that Google rejects the desktop redirect URI
+(`redirect_uri_mismatch` — only AniStation's server can complete
+Google sign-in, so the UI says so honestly and the local account is
+the real path); the wait screen no longer hangs (Cancel/timeout now
+aborts the flow, retry works). Verification also caught + fixed the
+local sign-up button ("Create my account" never fired — the native
+drag-region attribute on the auth screen swallowed its click; it
+is removed, dragging there runs only through the pointerdown
+handler). Window drag really fixed (the v0.4.0
+drag region was only the 6px gaps — the search/right containers were
+marked non-draggable) + a drag region on the full-screen auth screen.
+Real AniList + MyAnimeList logos on Connected apps. Aspect ratio now
+really changes the video — fullscreen only (A does nothing in the
+windowed popup). Titlebar with the logo next to the hamburger, like
+YouTube Music; collapsed icon rail / expanded sidebar with MY LISTS.
+Home sections (Continue Watching, Trending, Popular, Top 10) are now
+YouTube Shorts-style horizontal shelves of tall 2:3 portrait cards.
+Verified on the VM — see `BUILD.md` ("Status: v0.4.2") and
+`screenshots/v4-2-*.png`.
+
 **Round-5 (2026-12-02, v0.4.1, pushed + tagged):** compact Android-style
 settings panel (one row per option: Quality / Audio track / Subtitles /
 Server / Aspect ratio / Download / Playback speed / Auto Skip / Auto
@@ -39,7 +62,7 @@ controls only, top-right glass settings, unavailable options hidden).
 Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
 `screenshots/v4-a*.png` (app shell) / `screenshots/v4-p*.png` (player).
 
-## Features (v0.4.1)
+## Features (v0.4.2)
 
 - **Dedicated app shell, not a web page:** frameless window with a custom
   48px glass in-app titlebar (hamburger that collapses the sidebar, Back,
@@ -119,7 +142,7 @@ Verified on the VM — see `BUILD.md` ("Status: v0.4.0") and
   Backup & Restore (real `.anistationbackup` files, auto-backup settings,
   restore from local file; cloud restore honestly disabled),
   Connected apps (AniList/MAL — Connect opens the username-import flow,
-  sync is local-only, nothing faked as connected), About (version 0.4.1,
+  sync is local-only, nothing faked as connected), About (version 0.4.2,
   privacy/terms, Support → Donate page, Bug report page), Experimental
   settings, Appearance (System / Dark / Light — real premium light
   theme), Check for Updates (update sheet), Player settings,

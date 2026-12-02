@@ -43,6 +43,25 @@
   }
   $("authClose").onclick = () => hideAuth();
 
+  /* ---------- window drag (v0.4.2) ----------
+   * The auth screen is full-screen with NO titlebar, so there was
+   * nothing to grab — the window could not be moved at all from here.
+   * Dragging is done ONLY by the pointerdown handler below, which
+   * calls startDragging() for clicks on empty space and returns early
+   * for buttons / inputs / textareas, so they keep working. The
+   * native data-tauri-drag-region attribute is deliberately NOT on
+   * this screen: it swallowed mousedowns on the buttons inside it
+   * (the "Create my account" button never got its click), and the
+   * handler below is the precise mechanism. */
+  screen.querySelectorAll("button, input, textarea, a, select").forEach((el) => {
+    el.setAttribute("data-tauri-drag-region", "false");
+  });
+  screen.addEventListener("pointerdown", async (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
+    try { await window.__TAURI__?.window?.getCurrentWindow?.()?.startDragging(); } catch { /* no window api */ }
+  });
+
   /* ---------- Continue as guest ---------- */
   $("authGuest").onclick = () => {
     settings.account = { type: "guest", createdAt: Date.now() };
@@ -96,6 +115,12 @@
   };
 
   /* ---------- Sign in with Google (browser + PKCE) ---------- */
+  async function cancelGoogleFlow() {
+    // v0.4.2: abort the Rust listener + clear the pending flow, so a
+    // retry can start (before this, a browser error left the flow
+    // "already in progress" forever and retry was a dead end).
+    try { await invoke("auth_google_cancel"); } catch { /* already idle */ }
+  }
   $("authGoogle").onclick = async () => {
     showPanel("authGoogleWait");
     $("authGoogleMsg").textContent = "Opening your browser…";
@@ -109,8 +134,9 @@
     googlePollStarted = Date.now();
     clearInterval(googlePoll);
     googlePoll = setInterval(async () => {
-      if (Date.now() - googlePollStarted > 180000) {
+      if (Date.now() - googlePollStarted > 120000) {
         clearInterval(googlePoll);
+        await cancelGoogleFlow();
         showGoogleFail("Google sign-in timed out. No account was created — try again, or use a local account instead.");
         return;
       }
@@ -135,20 +161,22 @@
             showGoogleFail(
               "Google sign-in could not be completed on this desktop app: " +
               (res.error || "the sign-in server refused the request.") +
-              " The Google client secret lives on AniStation's server, which this app cannot reach — so the app's own Google sign-in needs the server. " +
-              "Nothing was signed in. Your local account is ready instead.");
+              " Google does not accept this app's sign-in address, and the sign-in secret lives on AniStation's server — so desktop Google sign-in can't finish. " +
+              "Nothing was signed in. Your local account is the real way in.");
           }
         } catch (e) {
           showGoogleFail("Google sign-in could not be completed. Nothing was signed in — use a local account instead.");
         }
       } else if (st.status === "error") {
         clearInterval(googlePoll);
-        showGoogleFail("Google sign-in failed in the browser. Nothing was signed in.");
+        await cancelGoogleFlow();
+        showGoogleFail("Google sign-in failed in the browser (" + (st.error || "no details") + "). Nothing was signed in — use a local account instead.");
       }
     }, 1500);
   };
-  $("authGoogleCancel").onclick = () => {
+  $("authGoogleCancel").onclick = async () => {
     clearInterval(googlePoll);
+    await cancelGoogleFlow();
     showPanel("authMain");
   };
   function showGoogleFail(text) {

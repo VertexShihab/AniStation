@@ -327,11 +327,15 @@ els.winMax.onclick = async () => {
 };
 els.winClose.onclick = async () => { try { await currentWindow()?.close(); } catch { window.close(); } };
 
-/* Frameless window drag (v0.4.0): a pointerdown on the titlebar drags
- * the window through Tauri's startDragging(). Interactive children
- * (buttons, the search input, the avatar, the window controls) are
- * excluded, so they keep working. data-tauri-drag-region marks the
- * bar itself; children carry data-tauri-drag-region="false". */
+/* Frameless window drag (v0.4.0, fixed v0.4.2): a pointerdown on the
+ * titlebar drags the window through Tauri's startDragging(). Interactive
+ * children (buttons, the search input, the avatar, the window controls)
+ * are excluded, so they keep working. data-tauri-drag-region marks the
+ * bar itself; ONLY the interactive elements carry
+ * data-tauri-drag-region="false". v0.4.0 also marked the search and
+ * right CONTAINERS non-draggable, which left almost no grabbable
+ * pixels — the bar looked draggable but wasn't. That is the bug the
+ * user hit on his PC. */
 els.titlebar.addEventListener("pointerdown", async (e) => {
   if (e.button !== 0) return;
   if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
@@ -394,13 +398,16 @@ function fmtViews(n) {
   if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K views`;
   return `${n} views`;
 }
-function ytCardEl(item) {
-  const d = document.createElement("div");
-  d.className = "yt-card";
+function ytMetaHtml(item) {
   const score = item.averageScore ? `<span class="yt-score">${ICO.starFill} ${item.averageScore / 10}</span>` : "";
   const views = fmtViews(item.popularity);
   const when = item.airedAt ? relTime(item.airedAt) : (item.seasonYear ? String(item.seasonYear) : "");
-  const meta = [esc(studioOf(item)), score, views, when].filter(Boolean).join(" · ");
+  return [esc(studioOf(item)), score, views, when].filter(Boolean).join(" · ");
+}
+function ytCardEl(item) {
+  const d = document.createElement("div");
+  d.className = "yt-card";
+  const meta = ytMetaHtml(item);
   const dur = item.duration ? fmtTime(item.duration * 60) : "";
   const fb = item.thumbnailImage || item.coverImage?.extraLarge || "";
   const cover = coverOf(item);
@@ -410,6 +417,47 @@ function ytCardEl(item) {
     <div class="yt-meta">${meta}</div></div></div>`;
   d.onclick = () => openDetails(item.anilistId);
   return d;
+}
+/* Shorts-style shelf card (v0.4.2): a tall 2:3 portrait poster (the
+ * anime cover art is 2:3), title (max 2 lines) + one meta line below.
+ * No channel-avatar row — like a YouTube Shorts card. `rank` adds a
+ * "#N" badge (Top 10). */
+function shortCardEl(item, rank) {
+  const d = document.createElement("div");
+  d.className = "yt-short";
+  const fb = item.thumbnailImage || item.coverImage?.extraLarge || "";
+  const cover = coverOf(item);
+  d.innerHTML = `<div class="yt-short-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" data-fallback="${esc(fb)}" alt="" loading="lazy" draggable="false">${item.status === "RELEASING" ? `<span class="yt-air">Airing</span>` : ""}${rank ? `<span class="yt-rank">#${rank}</span>` : ""}</div>
+    <div class="yt-title">${esc(titleOf(item))}</div>
+    <div class="yt-meta">${ytMetaHtml(item)}</div>`;
+  d.onclick = () => openDetails(item.anilistId);
+  return d;
+}
+/* Shorts-style shelf (v0.4.2): a horizontal-scrolling row of tall
+ * portrait cards, with hover arrow buttons that scroll it. `makeCard`
+ * gets (item, index) — the index counts only shown cards, so Top 10
+ * ranks stay 1..10 even if an adult item is skipped. */
+function ytShelf(items, makeCard) {
+  const wrap = document.createElement("div");
+  wrap.className = "yt-shelf-wrap";
+  const row = document.createElement("div");
+  row.className = "yt-shelf";
+  let n = 0;
+  (items || []).forEach((it) => { if (!settings.adult && it.adult) return; row.appendChild(makeCard(it, n++)); });
+  const prev = document.createElement("button");
+  prev.className = "yt-shelf-btn left";
+  prev.innerHTML = ICO.chevronLeft;
+  prev.setAttribute("aria-label", "Scroll shelf left");
+  prev.onclick = () => row.scrollBy({ left: -520, behavior: "smooth" });
+  const next = document.createElement("button");
+  next.className = "yt-shelf-btn right";
+  next.innerHTML = ICO.chevronRight;
+  next.setAttribute("aria-label", "Scroll shelf right");
+  next.onclick = () => row.scrollBy({ left: 520, behavior: "smooth" });
+  wrap.appendChild(row);
+  wrap.appendChild(prev);
+  wrap.appendChild(next);
+  return wrap;
 }
 function ytGrid(items) {
   const row = document.createElement("div");
@@ -479,11 +527,12 @@ async function loadHome(force) {
     }
   }
 }
-/* Continue Watching card — the same YouTube card, with a red progress
- * bar under the thumbnail and "Episode N · Xm left" in the meta line. */
+/* Continue Watching card — Shorts-style shelf card (v0.4.2), with the
+ * red progress bar under the poster and "Episode N · Xm left" in the
+ * meta line. Same bar as the v0.4.0 grid card, now on the tall poster. */
 function continueCard(it) {
   const d = document.createElement("div");
-  d.className = "yt-card";
+  d.className = "yt-short";
   const prog = store.get(progKey(it.anilistId, it.episode), 0);
   const dur = it.duration ? it.duration * 60 : 0;
   const pct = dur > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
@@ -491,17 +540,17 @@ function continueCard(it) {
     ? `Episode ${it.episode} · ${Math.max(0, Math.round((dur - prog) / 60))}m left`
     : `Episode ${it.episode}`;
   const cover = it.cover || "";
-  d.innerHTML = `<div class="yt-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false">${dur ? `<span class="yt-dur">${fmtTime(dur)}</span>` : ""}<span class="yt-prog"><i style="width:${pct}%"></i></span></div>
-    <div class="yt-row"><img class="yt-avatar" src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false">
-    <div class="yt-info"><div class="yt-title">${esc(it.title)}</div>
-    <div class="yt-meta">${esc(left)}${it.at ? ` · ${esc(relTime(it.at))}` : ""}</div></div></div>`;
+  d.innerHTML = `<div class="yt-short-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false"><span class="yt-prog"><i style="width:${pct}%"></i></span></div>
+    <div class="yt-title">${esc(it.title)}</div>
+    <div class="yt-meta">${esc(left)}${it.at ? ` · ${esc(relTime(it.at))}` : ""}</div>`;
   d.onclick = () => openDetails(it.anilistId);
   return d;
 }
-/* Home, v0.4.0 — the WHOLE page is YouTube-like: chips row on top,
- * then grids of YouTube cards in order: Continue Watching, Trending,
- * Popular, Recent. No hero carousel. A genre chip replaces the grids
- * with a filtered grid. */
+/* Home, v0.4.0 + v0.4.2 shelves — the WHOLE page is YouTube-like:
+ * chips row on top, then Shorts-style horizontal shelves (tall 2:3
+ * portrait cards) for Continue Watching, Trending, Popular and Top 10,
+ * then the Recent grid (16:9 cards, unchanged). No hero carousel.
+ * A genre chip replaces everything with a filtered grid. */
 async function renderHomeFeed() {
   const feed = els.homeFeed;
   feed.innerHTML = "";
@@ -509,6 +558,7 @@ async function renderHomeFeed() {
   const recent = (homeData.recent || []).filter((i) => settings.adult || !i.adult);
   const trending = (homeData.trending || []).filter((i) => settings.adult || !i.adult);
   const popular = (homeData.popular || []).filter((i) => settings.adult || !i.adult);
+  const top10 = (homeData.top10 || []).filter((i) => settings.adult || !i.adult);
   // Genre filter replaces the grids with one filtered grid.
   if (homeGenreFilter !== "All") {
     feed.appendChild(sectionHead(homeGenreFilter, null, null));
@@ -526,26 +576,28 @@ async function renderHomeFeed() {
     }
     return;
   }
-  // 1. Continue Watching
+  // 1. Continue Watching — Shorts shelf (v0.4.2)
   const h = historyList();
   if (h.length) {
     feed.appendChild(sectionHead("Continue Watching", () => renderHistory(), h.length));
-    const row = document.createElement("div");
-    row.className = "yt-grid";
-    h.slice(0, 10).forEach((it) => row.appendChild(continueCard(it)));
-    feed.appendChild(row);
+    feed.appendChild(ytShelf(h.slice(0, 10), (it) => continueCard(it)));
   }
-  // 2. Trending
+  // 2. Trending — Shorts shelf (v0.4.2)
   if (trending.length) {
     feed.appendChild(sectionHead("Trending", () => { els.fltSort.value = "TRENDING_DESC"; doSearch("", 1); }, trending.length));
-    feed.appendChild(ytGrid(trending));
+    feed.appendChild(ytShelf(trending, (it) => shortCardEl(it)));
   }
-  // 3. Popular
+  // 3. Popular — Shorts shelf (v0.4.2)
   if (popular.length) {
     feed.appendChild(sectionHead("Popular", () => { els.fltSort.value = "POPULARITY_DESC"; doSearch("", 1); }, popular.length));
-    feed.appendChild(ytGrid(popular));
+    feed.appendChild(ytShelf(popular, (it) => shortCardEl(it)));
   }
-  // 4. Recent — a grid, not heroes
+  // 4. Top 10 — Shorts shelf with rank badges (v0.4.2)
+  if (top10.length) {
+    feed.appendChild(sectionHead("Top 10", null, top10.length));
+    feed.appendChild(ytShelf(top10, (it, i) => shortCardEl(it, i + 1)));
+  }
+  // 5. Recent — a grid, not a shelf (unchanged)
   if (recent.length) {
     feed.appendChild(sectionHead("Recent", null, recent.length));
     feed.appendChild(ytGrid(recent));

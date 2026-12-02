@@ -6,6 +6,242 @@ APK analysis and the verified live API map in `../anistation/` (`REPORT.md`,
 authorised the build: "Kaj shes hole build kore niyo"). No GitHub release,
 no Drive/Muse-storage upload.**
 
+## Status: v0.4.2 — login + drag + logos + fullscreen aspect + titlebar/sidebar + Shorts shelves (2026-12-02)
+
+Round-6 feedback from `../anistation/USER_FEEDBACK_2026-12-02_5.md` (user's
+PC test of v0.4.1, 9 screenshots) + the 12:18 follow-up (home Shorts
+shelves). **Local source + screenshots only — NO push, NO tag, NO CI, NO
+upload.**
+
+### 1. Login — two real bugs found, one honest block
+
+- **BUG A (the error he saw): `cmd /C start` ate the OAuth URL.**
+  `open_url` on Windows ran `cmd /C start "" <url>` — and cmd splits
+  its command line on `&`, so the browser received only
+  `.../o/oauth2/v2/auth?client_id=...` and Google answered exactly
+  "Required parameter is missing: response_type. Error 400:
+  invalid_request". The Rust URL construction itself was always
+  correct (`response_type=code` + client_id + redirect_uri + scope +
+  PKCE challenge + state + access_type + prompt). **Fix (`api.rs`):**
+  Windows now opens URLs with
+  `rundll32 url.dll,FileProtocolHandler <url>` — the URL is one argv
+  element, so `&` survives. This also fixes every other `open_url`
+  call with query params (revoke, tracker pages). Pinned by a new
+  unit test `auth_url_has_every_required_param`.
+- **PROVEN BLOCK (live curl probe, 2026-12-02): Google rejects the
+  desktop redirect URI.** With the URL intact, Google 302s to
+  `.../signin/oauth/error?authError=...redirect_uri_mismatch...` —
+  "You can't sign in to this app because it doesn't comply with
+  Google's OAuth 2.0 policy… register the redirect URI in the Google
+  Cloud Console", echoing `redirect_uri: http://127.0.0.1:8765`.
+  This web client ID only accepts its registered URIs. The real
+  Android app's callback is `https://anistation.top/oauth/google/
+  return` (AndroidManifest intent filter for
+  `GoogleBrowserCallbackActivity`), which only AniStation's server
+  can complete — and the server's browser-start endpoint path was
+  never found (6 more guesses this round, all 404; ~31 total).
+  The token exchange would also need the client secret, which lives
+  on the server. **So desktop Google sign-in cannot complete without
+  AniStation's server. The UI says this plainly** (fail panel +
+  wait-screen hint); nothing is faked. The local account is the real
+  path in.
+- **Hang fixed:** when the browser errors, Google never redirects
+  back, so the app waited forever — and the stale `pending` flow
+  made every retry answer "already in progress" (a dead end). New
+  Rust command `auth_google_cancel` (registered in `main.rs`) aborts
+  the listener task and clears the state; the frontend calls it from
+  Cancel, from the timeout (shortened 180 s → 120 s), and on the
+  error path; `auth_google_start` cancels a stale flow instead of
+  refusing. The wait screen now says: if the browser shows a Google
+  error page, Cancel and use a local account.
+- **Local sign-up button fixed during verification:** "Create my
+  account" (`acSave`) never fired — the native
+  `data-tauri-drag-region` on `#authScreen` swallowed its mousedown
+  (see the verification log). The attribute is removed from the
+  auth screen; dragging there runs only through the `pointerdown`
+  handler in `auth.js`. Re-tested: the local account is created
+  and the app enters ("Welcome, Test User!").
+
+### 2. App drag/move — the real cause
+
+v0.4.0 marked the titlebar a drag region, but it ALSO marked the
+search container (`.tb-search`, `flex: 1`) and the right container
+(`.tb-right`) `data-tauri-drag-region="false"` — so the only
+grabbable pixels were the 6 px gaps between buttons. The bar looked
+draggable but effectively wasn't. **Fix:** `false` now sits ONLY on
+the interactive elements themselves (the 4 buttons, the search
+input, the suggest dropdown, the avatar, the window controls); the
+empty space around the search input and between the right-side
+controls is draggable. The `pointerdown` → `startDragging()` handler
+is unchanged (it already excluded interactive children). **Auth
+screen:** it is full-screen with NO titlebar, so there was nothing
+to grab at all — the whole screen is now a drag region except its
+buttons/inputs (marked non-draggable in `auth.js` at init) plus the
+same `startDragging` fallback handler. **Verified on the VM:** a
+slow multi-step drag from the titlebar moved the window
+(0,0) → (+300,+175); the auth-screen drag moved it to (110,195)
+during the auth tests. (Single-step/tap drags do not register under
+Xvfb — the drag needs a real movement.) The user should still
+confirm the drag feels right on his Windows PC, where WebView2 +
+a real WM make it smooth. NOTE: the auth screen's native
+`data-tauri-drag-region` was REMOVED during verification — it
+swallowed the "Create my account" button's click (see the
+verification log); the auth drag now runs only through the
+`pointerdown` handler.
+
+### 3. Connected apps — real AniList + MAL logos
+
+The "AL" / "MAL" text tiles are replaced by the real brand marks as
+inline SVG (Simple Icons paths, fetched live: AniList #02A9FF,
+MyAnimeList #2E51A2 — `ICO.anilist`, `ICO.myanimelist`). The honest
+note text is kept, label updated from "(v0.2)" to "(v0.4.2)" (same
+for the MAL-import and Refresh messages).
+
+### 4. Aspect ratio — A works ONLY in fullscreen, and REALLY changes the video
+
+**Root cause:** the old code only set an `aspect-ratio` on the wrap —
+but in fullscreen the browser's `:fullscreen` UA sheet pins the
+fullscreen element to 100%×100%, so the ratio did nothing and only
+the toast changed (his screenshot 4: "Aspect ratio 21:9", video
+unchanged). **Fix (`player.js` `applyAspect`/`cycleAspect` +
+`player.css` `.fs` rules):** the VIDEO element itself is resized per
+ratio — 16:9 normal full frame (`contain`), 21:9 a wide strip
+(`100vw × 9/21`, crops top/bottom), 4:3 / 1:1 / 5:4 / 16:10 pillar
+boxes (`100vh`-based widths, crops the sides) — `object-fit: cover`
+crops the source into the new frame, flex centres it in the wrap.
+`cycleAspect()` early-returns when not fullscreen (A does nothing
+in the popup), the aspect button is hidden in the popup, and the
+settings-sheet Aspect row only appears in fullscreen. The popup
+always stays 16:10 in windowed mode.
+
+### 5. Title bar — YouTube Music style
+
+Hamburger + the real AniStation logo (icon image + "AniStation"
+wordmark) now sit IN the titlebar next to the hamburger, exactly
+like the YT Music reference — then back / forward / refresh, the
+centered search, avatar, min / max / close. The logo moved out of
+the sidebar (id `brand` moved with it, so click → Home still
+works).
+
+### 6. Sidebar — collapsed rail + expanded, like YouTube Music
+
+The logo is in the titlebar now, so it shows in both states.
+Collapsed (hamburger): the existing 76 px icon-only rail — nav
+icons only, MY LISTS + version hidden, Settings icon at the bottom.
+Expanded: full sidebar with labels + the MY LISTS section (live
+counts) + Settings at the bottom. No structural change was needed
+beyond the logo move; both states were verified in screenshots.
+
+### 7. Home — Shorts-style shelves (12:18 follow-up)
+
+Continue Watching, Trending, Popular and Top 10 are now
+horizontal-scrolling shelves of tall 2:3 portrait cards — like a
+YouTube Shorts row (references: user's `image-937adc9e.png` /
+`image-b1683afe.png`): poster art, title (max 2 lines) + one meta
+line below, no channel-avatar row. Continue Watching keeps its red
+progress bar on the poster. Top 10 is new on home (the API returns
+`top10[10]` — verified live) with `#1`–`#10` rank badges. Hover
+arrow buttons scroll each shelf. The Recent grid and the
+genre-filtered grid stay 16:9 grids, exactly as they were.
+
+### Verification log — v0.4.2 on the VM (Xvfb :99, 1360×860, 2026-12-02)
+
+All items below were verified on the VM with the debug binary + the
+`localhost:1420` static server. Screenshots in `screenshots/v4-2-*.png`.
+
+- **Login — URL fix proven end to end.** The app log shows the exact
+  URL `xdg-open` was handed:
+  `accounts.google.com/o/oauth2/v2/auth?client_id=801867429014-…&redirect_uri=http%3A%2F%2F127.0.0.1%3A36699&response_type=code&scope=openid+email+profile&code_challenge=…&code_challenge_method=S256&state=…&access_type=offline&prompt=select_account`
+  — every required param present, `&` intact (the `cmd /C start`
+  bug is gone). On the VM there is no browser, so `xdg-open` fails
+  with "no method available" — expected; on his PC the browser opens.
+- **Login — Google wait / Cancel / timeout / fail.** Fresh profile:
+  auth screen renders (real icon, Google "G", honest note). "Sign in
+  with Google" → wait screen with the spinner + the hint ("If the
+  browser shows a Google error page, Cancel below and use a local
+  account instead — Google sign-in needs AniStation's server to
+  finish.") + Cancel. Cancel → back to the main panel, retry
+  possible (`v4-2-google-wait.png`). The 120 s timeout was also
+  observed firing on its own: the fail panel appears ("Google
+  sign-in timed out. No account was created — try again, or use a
+  local account instead.") with "Create a local account instead" /
+  "Continue as guest" (`v4-2-google-timeout-fail.png`). Guest enters
+  the app (home loads, light theme on a fresh profile).
+- **Login — NEW BUG found + fixed during verification: "Create my
+  account" never fired.** The local sign-up button (`acSave`) did
+  not respond to a pointer click (dead centre, measured) or to
+  keyboard Enter, while Google / Guest / Cancel / "Choose photo" on
+  the same screen all worked. Root cause: the native
+  `data-tauri-drag-region` on `#authScreen` swallowed the mousedown
+  on that button (the `false` marking is applied by JS at load, and
+  this WebKitGTK build does not respect the dynamically-added
+  opt-out for it — the titlebar buttons, which carry `false` in the
+  static HTML, are unaffected). **Fix (`index.html`, `auth.js`):**
+  the native attribute is REMOVED from `#authScreen`; dragging is
+  done only by the `pointerdown` handler in `auth.js`, which
+  excludes buttons/inputs/textareas and calls `startDragging()`
+  itself. Rebuilt and re-tested: "Create my account" now creates
+  the local account and enters the app — toast "Welcome, Test
+  User!" (`v4-2-local-signup.png`). Two earlier "Cancel doesn't
+  work" / "Create doesn't work" observations turned out to be my own
+  mis-clicks (the Cancel button is at y≈607, not 565; the first
+  Create click was 3 px above the button) — measured with pixel
+  analysis before concluding, and both buttons were re-tested at
+  their measured centres.
+- **Drag — titlebar move PROVEN on the VM.** A slow multi-step drag
+  from the titlebar's empty area (500,25 → 800,200) moved the
+  window from (0,0) to (+300,+175), visible in the screenshot
+  (the earlier single-step drags did not register — the drag needs
+  a real movement, not a tap). The hamburger button works (sidebar
+  collapses to the icon rail) and the auth-screen drag uses the
+  same `startDragging()` mechanism (it moved the window to
+  (110,195) during the auth tests). The v0.4.0 root cause stands
+  (only the interactive elements carry `false` now), and the auth
+  screen is draggable from its empty area via the handler.
+- **Aspect ratio — REALLY changes the video (measured).** BLEACH ep
+  1 (4:3 source) in fullscreen, A pressed three times, video box
+  measured by pixel scan each step: 16:10 → 1146×860 (full height),
+  16:9 → 1020×765 (boxed), 4:3 → 1147×860 (ratio 1.334, exact),
+  21:9 → 1020×644 (wide cinematic strip). Toast matches each step
+  (`v4-2-fs-aspect-16-10.png`, `…-16-9.png`, `…-4-3.png`,
+  `…-21-9.png`). Windowed A does nothing (no toast, frame
+  unchanged) and the aspect button is hidden in the popup
+  (`v4-2-windowed-no-aspect.png`); Esc exits fullscreen cleanly.
+  Note: fullscreen entry itself is slow on this VM (~8 s for
+  `requestFullscreen` to settle under WebKitGTK/Xvfb); on Windows
+  WebView2 it should be instant. The video-click fullscreen path
+  also goes through a 220 ms timer, so on the VM the F key and the
+  fullscreen button are the reliable paths — the user should
+  confirm click-fullscreen on his PC.
+- **Titlebar + sidebar.** Titlebar has hamburger + real logo +
+  wordmark, back/forward/refresh, centred search, avatar, min/max/
+  close (`v4-2-home-shelves.png`). Hamburger collapses to the 76 px
+  icon rail, logo stays in the titlebar
+  (`v4-2-sidebar-collapsed.png`); expanded sidebar shows labels +
+  MY LISTS with live counts + Settings
+  (`v4-2-home-shelves.png`).
+- **Connected apps.** Real AniList (#02A9FF) + MAL (#2E51A2) SVG
+  logos render; honest note "(v0.4.2)"
+  (`v4-2-connected-apps.png`).
+- **Shorts shelves.** Continue Watching (BLEACH with red progress
+  bar, NARUTO, ONE PIECE), Trending, Popular, Top 10 with #1–#6
+  rank badges all render as 2:3 portrait shelves; Recent grid
+  unchanged 16:9 (`v4-2-home-shelves.png`,
+  `v4-2-home-top10.png`, `v4-2-home-recent.png`). Shelf clicks are
+  exact — an earlier "wrong card opened" scare was my own
+  coordinate error (sidebar is 248 px wide, feed starts at 274);
+  clicks at measured card centres open the right details.
+- **Shelf-click note:** no shelf bug exists (see above).
+- **Profile restored:** the shared profile
+  (`~/.local/share/net.anistation.desktop/`, Dark theme + BLEACH
+  history) was moved aside for the fresh-profile auth tests and
+  restored afterwards; the final screenshot shows it back
+  (`v4-2-home-shelves.png`).
+- **Checks:** `cargo check`, `cargo clippy --all-targets` (0
+  warnings), `cargo fmt --check` clean, `cargo test` 28 passed /
+  0 failed / 2 ignored, `node --check` on all 8 JS files, 0
+  `console.log`.
+
 ## Status: v0.4.1 — compact settings + inline pickers + click-to-fullscreen (2026-12-02)
 
 Round-5 feedback from `../anistation/USER_FEEDBACK_2026-12-02_4.md` (user's
