@@ -328,6 +328,33 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .tab { background: var(--card2); color: var(--text); border: 1px solid var(--line);
   padding: 8px 18px; border-radius: 18px; font-size: 14px; }
 .tab.active { background: var(--pill); color: var(--pill-text); font-weight: 700; border-color: transparent; }
+
+/* ---------- episode range picker (v0.5.0, Option 4) ----------
+ * Dropdown at the far right of the tabs row (margin-left: auto).
+ * Closed state shows the current range ("1-99") + a chevron; the
+ * menu drops BELOW the tabs row and scrolls when an anime has many
+ * ranges. Same glass as .menu-pop. Never on the Sub/Dub line and
+ * never overlapping an episode row — that was the Option 2
+ * mockup's bug. */
+.ep-range-wrap { margin-left: auto; position: relative; flex: 0 0 auto; }
+.range-btn { display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card2); color: var(--text); border: 1px solid var(--line);
+  padding: 8px 14px; border-radius: 18px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.range-btn:hover { background: var(--card); }
+.range-btn svg { width: 16px; height: 16px; color: var(--muted); transition: transform .18s ease; }
+.range-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ep-range-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 260;
+  min-width: 150px; max-height: 320px; overflow-y: auto;
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 32px var(--shadow); padding: 4px; }
+.ep-range-item { display: block; width: 100%; text-align: left;
+  background: none; border: none; color: var(--text);
+  padding: 9px 12px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.ep-range-item:hover, .ep-range-item:focus-visible { background: var(--card2); outline: none; }
+.ep-range-item.active { font-weight: 700; background: var(--card2); }
 .details-sections { margin-top: 26px; }
 .sec { margin-bottom: 26px; }
 .sec h3 { font-size: 17px; margin-bottom: 10px; }

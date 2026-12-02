@@ -4,8 +4,9 @@ Unofficial Windows / Linux desktop app for AniStation — a Tauri v2 (Rust)
 port of the AniStation Android app (v3.5.1). Browse, search and watch anime
 with sub/dub streams, offline downloads and a local account or Google sign-in.
 
-Latest: **v0.4.9** — episodes as compact two-column rows with thumbnail,
-Episode N, duration and play; grid starts lower below Sub/Dub.
+Latest: **v0.5.0** — episode range picker: a dropdown at the top-right of
+the episode tabs (1-99, 100-199, 200-299…), ranges auto-generated from the
+episode count, so new episodes add new ranges automatically.
 
 ## Download
 

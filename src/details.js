@@ -1,15 +1,20 @@
-/* AniStation v0.4.0 — details page.
+/* AniStation v0.5.0 — details page.
  * v0.3.0: the player is a POPUP overlay (player.js), not inline here —
  * Watch / episode rows open the popup. Tabs: Episodes / Watch order /
  * More like this. Characters + Relations rows below the tabs (the
  * details API returns them; the video never scrolled that far, the
  * APK data has them). "Add to list" opens the status chooser sheet;
- * "Download" opens the Download All sheet (no ads on desktop). */
+ * "Download" opens the Download All sheet (no ads on desktop).
+ * v0.5.0: episode RANGE picker (Option 4, picked by the user) — a
+ * dropdown at the far right of the tabs row. Ranges come from
+ * episodeRanges.js, derived at render time from the live episode
+ * count, so new episodes grow the list on their own. */
 (function () {
   let currentDetails = null;
   let currentType = "sub";
   let currentEp = 1;
   let activeTab = "episodes";
+  let currentRangeStart = 1;
 
   const elsD = {};
   ["detailsLoading","detailsError","detailsBody","dCover","dTitle","dMeta","dSubMeta",
@@ -18,7 +23,8 @@
    "cardsWatchOrder","woEmpty","tabEpisodes","tabWatchOrder","tabMoreLike",
    "tabBodyEpisodes","tabBodyWatchOrder","tabBodyMoreLike","epSub","epDub",
    "epList","bulkBox","bulkFrom","bulkTo","bulkStart","bulkCancel",
-   "cardsRecs","recsEmpty","cardsRelations","cardsChars","secRelations","secChars"
+   "cardsRecs","recsEmpty","cardsRelations","cardsChars","secRelations","secChars",
+   "epRangeWrap","epRangeBtn","epRangeLabel","epRangeMenu"
   ].forEach((id) => { elsD[id] = $(id); });
 
   function epCounts() {
@@ -58,6 +64,8 @@
     currentType = "sub";
     currentEp = 1;
     activeTab = "episodes";
+    // Restore the last range picked for this anime (1-99 by default).
+    currentRangeStart = Number(store.get(`as_ep_range_${d.anilistId}`, 1)) || 1;
     hideLoading(elsD.detailsLoading);
     elsD.detailsBody.classList.remove("hidden");
     elsD.dCover.src = imgUrl(coverOf(d));
@@ -226,10 +234,90 @@
     elsD.tabBodyEpisodes.classList.toggle("hidden", activeTab !== "episodes");
     elsD.tabBodyWatchOrder.classList.toggle("hidden", activeTab !== "watchorder");
     elsD.tabBodyMoreLike.classList.toggle("hidden", activeTab !== "morelike");
+    renderRangePicker();
   }
   elsD.tabEpisodes.onclick = () => { activeTab = "episodes"; renderTabs(); };
   elsD.tabWatchOrder.onclick = () => { activeTab = "watchorder"; renderTabs(); };
   elsD.tabMoreLike.onclick = () => { activeTab = "morelike"; renderTabs(); };
+
+  /* episode range picker (v0.5.0, Option 4): a dropdown at the far
+   * right of the tabs row. Ranges are derived at render time from
+   * the LIVE episode count for the current audio track
+   * (episodeRanges.js) — never hardcoded — so when new episodes
+   * arrive the new range appears on its own. The picker is shown
+   * for EVERY anime, even a 12-episode one (single range "1-12"),
+   * and only on the Episodes tab: Watch order / More like this are
+   * not filtered by it. The last picked range is remembered per
+   * anime (as_ep_range_<anilistId>) and restored on open.
+   * Sub/Dub switches keep the range when it still exists; if the
+   * new track is shorter, it clamps to the last valid range (the
+   * clamp is in-memory only — the stored pick is not overwritten,
+   * so switching back restores it). */
+  function currentRanges() { return episodeRanges(epCounts()[currentType]); }
+  function resolveRange() {
+    const ranges = currentRanges();
+    if (!ranges.length) return null;
+    if (!ranges.some((r) => r.start === currentRangeStart)) {
+      currentRangeStart = ranges[ranges.length - 1].start;
+    }
+    return ranges.find((r) => r.start === currentRangeStart);
+  }
+  function renderRangePicker() {
+    closeRangeMenu();
+    const range = resolveRange();
+    // Hidden when there are no episodes for this track, and on the
+    // Watch order / More like this tabs (it only filters Episodes).
+    elsD.epRangeWrap.classList.toggle("hidden", !range || activeTab !== "episodes");
+    if (!range) return;
+    elsD.epRangeLabel.textContent = range.label;
+  }
+  function closeRangeMenu() {
+    elsD.epRangeMenu.classList.add("hidden");
+    elsD.epRangeBtn.setAttribute("aria-expanded", "false");
+  }
+  function openRangeMenu() {
+    const menu = elsD.epRangeMenu;
+    menu.innerHTML = "";
+    currentRanges().forEach((r) => {
+      const b = document.createElement("button");
+      b.className = "ep-range-item" + (r.start === currentRangeStart ? " active" : "");
+      b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", String(r.start === currentRangeStart));
+      b.textContent = r.label;
+      b.onclick = () => {
+        currentRangeStart = r.start;
+        store.set(`as_ep_range_${currentDetails.anilistId}`, r.start);
+        closeRangeMenu();
+        renderEpisodeList();
+        elsD.epRangeBtn.focus();
+      };
+      menu.appendChild(b);
+    });
+    menu.classList.remove("hidden");
+    elsD.epRangeBtn.setAttribute("aria-expanded", "true");
+    const current = menu.querySelector(".ep-range-item.active") || menu.querySelector(".ep-range-item");
+    if (current) current.focus();
+  }
+  elsD.epRangeBtn.onclick = () => {
+    if (elsD.epRangeMenu.classList.contains("hidden")) openRangeMenu();
+    else closeRangeMenu();
+  };
+  elsD.epRangeBtn.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (elsD.epRangeMenu.classList.contains("hidden")) openRangeMenu();
+    }
+  };
+  elsD.epRangeMenu.onkeydown = (e) => {
+    const items = [...elsD.epRangeMenu.querySelectorAll(".ep-range-item")];
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); (items[i + 1] || items[0]).focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); (items[i - 1] || items[items.length - 1]).focus(); }
+    else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+    else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); closeRangeMenu(); elsD.epRangeBtn.focus(); }
+  };
 
   /* episode rows (v0.4.9): the picked design (mockup 3B) — compact
    * two-column rows: a tiny square cover thumb, "Episode N",
@@ -250,15 +338,17 @@
     elsD.epDub.classList.toggle("active", currentType === "dub");
     elsD.epSub.disabled = counts.sub === 0;
     elsD.epDub.disabled = counts.dub === 0;
+    renderRangePicker();
     elsD.epList.innerHTML = "";
     if (n === 0) {
       elsD.epList.innerHTML = `<span class="muted">No ${currentType} episodes available.</span>`;
       return;
     }
+    const range = resolveRange();
     const watched = store.get(`as_watched_${currentDetails.anilistId}`, []);
     const cover = coverOf(currentDetails);
     const durMin = currentDetails.duration || 0;
-    for (let ep = 1; ep <= n; ep++) {
+    for (let ep = range.start; ep <= range.end; ep++) {
       const isWatched = watched.includes(ep);
       const prog = getProgress(currentDetails.anilistId, ep);
       const dur = durMin * 60;
@@ -359,6 +449,7 @@
   }
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#kebabMenu") && !e.target.closest(".kebab")) els.kebabMenu.classList.add("hidden");
+    if (!e.target.closest("#epRangeMenu") && !e.target.closest("#epRangeWrap")) closeRangeMenu();
   });
 
   /* Download All sheet (v0.3.0): mirrors the phone app's sheet —
