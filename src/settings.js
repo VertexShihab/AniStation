@@ -94,7 +94,7 @@
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.5.1", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.5.2", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -245,7 +245,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.1", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.2", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -320,7 +320,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.1", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.2", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -475,7 +475,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation v0.5.1 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.1 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.5.2 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.2 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();

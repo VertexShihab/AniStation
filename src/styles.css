@@ -148,6 +148,15 @@ html[data-theme="light"] .offline-chip { background: #fff4cc; color: #7a5a00; bo
 .error { color: #fca5a5; background: #2a1418; border: 1px solid #5b2127;
   padding: 12px 14px; border-radius: 10px; margin: 12px 0; white-space: pre-wrap; }
 html[data-theme="light"] .error { color: #b3261e; background: #fdecea; border-color: #f5c6c2; }
+/* Offline auto-retry box (v0.5.2): rendered inside #homeError when
+ * the home load fails with no saved copy. It inherits the themed
+ * .error background/border above; the title/count use the theme
+ * text colour, the sub-line the muted one, so it reads in both. */
+.offline-box { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.offline-title { font-size: 17px; font-weight: 800; color: var(--text); }
+.offline-sub { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.offline-count { color: var(--text); font-size: 13px; }
+.offline-retry-btn { margin-top: 2px; }
 .btn { background: var(--pill-dark); color: var(--text); border: 1px solid var(--line);
   padding: 9px 18px; border-radius: 20px; font-size: 14px;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

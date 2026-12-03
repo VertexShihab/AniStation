@@ -25,10 +25,12 @@ from the APK analysis and the verified live API map in `../anistation/`
 | v0.4.9 | 2026-12-03 | Episodes as compact two-column rows (picked 3B design); grid starts lower |
 | v0.5.0 | 2026-12-03 | Episode range picker (1-99, 100-199, …) — ranges auto-generated from the episode count, so new episodes add new ranges automatically |
 | v0.5.1 | 2026-12-03 | Episode search in the Episodes header (range dropdown moved next to it); nav buttons moved left + levelled; title-bar search bar smaller (320px); CC button toggles subtitles on/off only; new bold refresh icon |
+| v0.5.2 | 2026-12-03 | Drag works while loading (splash drag); offline auto-retry with backoff 5/10/15/20/30s + live countdown (cold "You're offline" box, warm "Offline — showing saved data" chip, silent retry); refresh / Retry now trigger an immediate attempt without freezing; auto-recovers when the network returns |
 
 Releases live at
-https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.1 is
-the latest. Full per-version detail is in git history, not here.
+https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.2 is
+the latest release.
+Full per-version detail is in git history, not here.
 
 ## Build runs
 

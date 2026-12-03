@@ -257,7 +257,14 @@ function setTitleView(name) {
 }
 els.backBtn.onclick = goBack;
 els.fwdBtn.onclick = goForward;
-els.refreshBtn.onclick = () => location.reload();
+/* Refresh (v0.5.2): when the home page is sitting in its offline
+ * retry loop, refresh retries the home load RIGHT NOW instead of
+ * reloading the whole page (a reload just lands back on the same
+ * offline screen and restarts the backoff). Otherwise it is the
+ * same full reload as before. onRefresh is defined with the home
+ * retry loop below; the click only ever runs after the whole
+ * script has evaluated. */
+els.refreshBtn.onclick = () => onRefresh();
 els.tbAvatarBtn.onclick = () => { if (window.Player) Player.stopIfPlaying(); renderYou(); };
 els.sideSettingsBtn.onclick = () => { if (window.Player) Player.stopIfPlaying(); renderYou(); };
 /* Hamburger (v0.3.1): collapse the sidebar to icon-only, like the
@@ -328,7 +335,7 @@ window.renderSidePlaylists = function () {
 document.addEventListener("keydown", (e) => {
   if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
-    e.preventDefault(); location.reload(); // refresh lives on Ctrl+R now
+    e.preventDefault(); onRefresh(); // refresh lives on Ctrl+R now (v0.5.2: offline-aware)
   }
   // Ctrl/Cmd+K opens the search from anywhere, the way every other app
   // does it (AniFam animated icon search). Escape first dismisses the
@@ -436,6 +443,28 @@ els.titlebar.addEventListener("dblclick", async (e) => {
   if (!w) return;
   try { await w.toggleMaximize(); await syncWinMax(); } catch { /* no window api */ }
 });
+
+/* Splash drag (v0.5.2): the splash is a full-screen overlay
+ * (z-index 200) over the titlebar for the first 500ms of boot, so
+ * the titlebar drag handler above cannot see the pointer at all
+ * during that window — the app could not be moved while loading.
+ * Same pattern as the auth screen (auth.js): a press that moves
+ * >4px starts a native drag; a press without movement is nothing
+ * (the splash has no buttons to protect, so nothing is excluded). */
+const splashEl = els.splash;
+let splashPress = null;
+splashEl.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  splashPress = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener("pointermove", async (e) => {
+  if (!splashPress) return;
+  if (Math.hypot(e.clientX - splashPress.x, e.clientY - splashPress.y) < 4) return;
+  splashPress = null;
+  try { await currentWindow()?.startDragging(); } catch { /* no window api */ }
+});
+window.addEventListener("pointerup", () => { splashPress = null; });
+window.addEventListener("pointercancel", () => { splashPress = null; });
 
 /* ---------------- cards ---------------- */
 function cardEl(item, extra) {
@@ -594,6 +623,103 @@ function renderGenreChips() {
     els.homeGenres.appendChild(b);
   });
 }
+/* Fetch the home feed from the API and cache it. Throws on failure.
+ * Split out of loadHome() so the offline retry loop can re-attempt
+ * the fetch WITHOUT showView() — a background retry must never yank
+ * the user back to Home from wherever they navigated to. */
+async function fetchHomeData() {
+  const data = await invoke("api_home");
+  store.set("as_cache_home", { at: Date.now(), data });
+  return data;
+}
+
+/* Offline auto-retry (v0.5.2, AniFam round 14 port): when the home
+ * load fails, keep retrying on a backoff (5/10/15/20/30s, capped at
+ * 30s — see offlineRetry.js) until the network comes back. Two modes:
+ * - cold start (no saved home): the home view shows the offline box
+ *   with a live "Retrying in Ns…" countdown + a Retry now button.
+ * - warm cache: the saved home stays on screen with the Offline chip
+ *   and the loop retries silently in the background; when it succeeds
+ *   the chip disappears and the feed refreshes.
+ * The loop never touches the view: it only re-renders the feed when
+ * the user is actually looking at Home. It stops on success, on a
+ * manual loadHome() (which starts its own attempt), or on reload. */
+const homeRetry = { active: false, attempt: 0, busy: false, timer: 0, countdown: 0, silent: false };
+function stopHomeRetry() {
+  homeRetry.active = false;
+  homeRetry.busy = false;
+  clearTimeout(homeRetry.timer);
+  clearInterval(homeRetry.countdown);
+  homeRetry.timer = 0;
+  homeRetry.countdown = 0;
+}
+function showHomeOffline() {
+  const box = els.homeError;
+  box.innerHTML = `<div class="offline-box"><div class="offline-title">You're offline</div>
+    <div class="offline-sub">Check your connection. AniStation keeps trying on its own — no need to keep tapping refresh.</div>
+    <div class="offline-count">Retrying in <span id="homeRetryCount">5s</span>…</div>
+    <button class="btn pill white offline-retry-btn" id="homeRetryNow" type="button">Retry now</button></div>`;
+  box.classList.remove("hidden");
+  const btn = $("homeRetryNow");
+  if (btn) btn.onclick = () => retryHomeNow();
+}
+function hideHomeOffline() {
+  els.homeError.classList.add("hidden");
+  els.homeError.innerHTML = "";
+}
+function startHomeRetry(silent) {
+  stopHomeRetry();
+  homeRetry.active = true;
+  homeRetry.silent = !!silent;
+  homeRetry.attempt = 0;
+  scheduleHomeRetry();
+}
+function scheduleHomeRetry() {
+  if (!homeRetry.active) return;
+  const delay = window.OfflineRetry.retryDelayMs(homeRetry.attempt);
+  const deadline = Date.now() + delay;
+  if (!homeRetry.silent) {
+    const countEl = $("homeRetryCount");
+    if (countEl) countEl.textContent = window.OfflineRetry.formatCountdown(delay);
+    clearInterval(homeRetry.countdown);
+    homeRetry.countdown = setInterval(() => {
+      const el = $("homeRetryCount");
+      if (!el || !homeRetry.active) { clearInterval(homeRetry.countdown); return; }
+      el.textContent = window.OfflineRetry.formatCountdown(deadline - Date.now());
+    }, 1000);
+  }
+  clearTimeout(homeRetry.timer);
+  homeRetry.timer = setTimeout(() => attemptHomeRetry(), delay);
+}
+async function attemptHomeRetry() {
+  if (!homeRetry.active || homeRetry.busy) return;
+  homeRetry.busy = true;
+  try {
+    homeData = await fetchHomeData();
+    stopHomeRetry();
+    els.offlineChip.classList.add("hidden");
+    hideHomeOffline();
+    hideLoading(els.homeLoading);
+    if (currentView === "view-home") renderHomeFeed();
+    else toast("Back online — home refreshed");
+  } catch {
+    homeRetry.busy = false;
+    homeRetry.attempt += 1;
+    scheduleHomeRetry();
+  }
+}
+function retryHomeNow() {
+  if (!homeRetry.active || homeRetry.busy) return;
+  clearTimeout(homeRetry.timer);
+  clearInterval(homeRetry.countdown);
+  attemptHomeRetry();
+}
+/* The refresh button / Ctrl+R entry point (v0.5.2): while the retry
+ * loop is running, refresh means "try right now", not a page reload. */
+function onRefresh() {
+  if (homeRetry.active) { retryHomeNow(); return; }
+  location.reload();
+}
 async function loadHome(force) {
   if (window.Player) Player.stopIfPlaying();
   // Refresh the titlebar avatar on every home load — this is also the
@@ -604,11 +730,13 @@ async function loadHome(force) {
   els.appbarTitle.textContent = "";
   renderGenreChips();
   if (homeData && !force) { renderHomeFeed(); return; }
+  // A manual home load replaces any retry loop in flight with its
+  // own attempt (the loop restarts below if this one also fails).
+  stopHomeRetry();
   showLoading(els.homeLoading, "Loading home…");
-  els.homeError.classList.add("hidden");
+  hideHomeOffline();
   try {
-    homeData = await invoke("api_home");
-    store.set("as_cache_home", { at: Date.now(), data: homeData });
+    homeData = await fetchHomeData();
     els.offlineChip.classList.add("hidden");
     hideLoading(els.homeLoading);
     renderHomeFeed();
@@ -620,9 +748,10 @@ async function loadHome(force) {
       els.offlineChip.classList.remove("hidden");
       renderHomeFeed();
       toast("Offline — showing saved home");
+      startHomeRetry(true); // silent background retry (v0.5.2)
     } else {
-      els.homeError.textContent = "Could not load home. Check your connection and try again.";
-      els.homeError.classList.remove("hidden");
+      showHomeOffline();
+      startHomeRetry(false); // visible countdown + Retry now (v0.5.2)
     }
   }
 }
