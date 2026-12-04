@@ -263,6 +263,19 @@ html[data-theme="light"] .btn:hover { filter: brightness(0.96); }
 .yt-short-thumb { position: relative; aspect-ratio: 2/3; border-radius: 12px; overflow: hidden; background: var(--card); }
 .yt-short-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
 .yt-short:hover .yt-short-thumb img { transform: scale(1.05); }
+/* Continue Watching kebab (v0.5.3): a quiet glass circle over the
+ * poster's top-right corner — hidden until hover / keyboard focus
+ * so the shelf stays clean, same glass as the shelf scroll
+ * buttons. Only on Continue Watching cards, never on the
+ * Trending / Popular / Top 10 shelves. */
+.yt-short-thumb .cw-kebab { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--glass-fill-strong); color: var(--text);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  opacity: 0; transition: opacity .15s ease; z-index: 2; cursor: pointer; }
+.yt-short:hover .cw-kebab, .yt-short:focus-within .cw-kebab { opacity: 1; }
+.yt-short-thumb .cw-kebab svg { width: 16px; height: 16px; }
 .yt-short .yt-title { margin-top: 8px; }
 .yt-rank { position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,.82); color: #fff;
   font-size: 13px; font-weight: 800; padding: 3px 9px; border-radius: 8px; }
@@ -353,6 +366,18 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .range-btn > span { display: flex; line-height: 0; }
 .range-btn svg { width: 16px; height: 16px; color: var(--muted); transition: transform .18s ease; }
 .range-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* "Newest first" toggle (v0.5.3): same pill shape as the range
+ * button, sitting between the search box and the range dropdown
+ * in the Episodes header row. Active state matches the Sub/Dub
+ * chips (pill fill) so the toggle reads as on, not as a menu. */
+.sort-btn { display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card2); color: var(--text); border: 1px solid var(--line);
+  padding: 8px 14px; border-radius: 18px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.sort-btn:hover { background: var(--card); }
+.sort-btn > span { display: flex; line-height: 0; }
+.sort-btn svg { width: 16px; height: 16px; color: var(--muted); }
+.sort-btn.active { background: var(--pill); color: var(--pill-text); border-color: transparent; font-weight: 700; }
+.sort-btn.active svg { color: var(--pill-text); }
 .ep-range-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 260;
   min-width: 150px; max-height: 320px; overflow-y: auto;
   background: var(--glass-fill-strong);
@@ -472,7 +497,7 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 #playerWrap { position: relative; background: #000; border-radius: 16px; overflow: hidden;
   aspect-ratio: 16/9; max-height: 72vh; }
 #video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
-#video::cue { background: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
+#video::cue { background-color: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
 .player-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,.7); color: #fff; font-size: 15px; text-align: center; padding: 20px; z-index: 8; }
 .player-overlay.error { color: #fca5a5; }
@@ -599,6 +624,8 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .you-row .chev { color: var(--muted); display: inline-flex; align-items: center; }
 .you-row.danger { color: var(--red); }
 .you-row:disabled { opacity: .5; cursor: default; }
+/* Watch stats (v0.5.3): muted footnote line inside the stats card. */
+.you-stats-note { padding: 12px 16px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 
 /* sub-pages */
 .sub-head { display: flex; align-items: center; gap: 14px; margin: 8px 0 16px; }
@@ -1060,15 +1087,23 @@ body.player-mode .tb-brand { pointer-events: none; }
 /* --- real APK icon in the app chrome --- */
 .logo-img { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 auto; }
 
-/* --- search fix (v0.3.0): poster slots are never black holes --- */
-.card img, .yt-thumb img, .hist-card img, .ep-row-thumb img,
-.tl-card img, .history-row img, .dl-row img, .suggest-item img {
+/* --- search fix (v0.3.0): poster slots are never black holes ---
+ * v0.5.3: the Shorts-shelf thumbs (.yt-short-thumb img), the details
+ * cover (#dCover) and the subtitle preview (.sub-preview img) were
+ * missing from these lists — their tiles sat on the plain card
+ * surface, so in light theme a failed cover showed the browser's
+ * broken-image glyph on white instead of the designed placeholder
+ * tile (the dark theme only camouflaged it). */
+.card img, .yt-thumb img, .yt-short-thumb img, .hist-card img, .ep-row-thumb img,
+.tl-card img, .history-row img, .dl-row img, .suggest-item img, #dCover, .sub-preview img {
   background: linear-gradient(160deg, #262628, #141416);
 }
 html[data-theme="light"] .card img, html[data-theme="light"] .yt-thumb img,
+html[data-theme="light"] .yt-short-thumb img,
 html[data-theme="light"] .ep-row-thumb img, html[data-theme="light"] .tl-card img,
 html[data-theme="light"] .history-row img, html[data-theme="light"] .dl-row img,
-html[data-theme="light"] .suggest-item img {
+html[data-theme="light"] .suggest-item img, html[data-theme="light"] #dCover,
+html[data-theme="light"] .sub-preview img {
   background: linear-gradient(160deg, #e8e8ed, #d4d4d9);
 }
 

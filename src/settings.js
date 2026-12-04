@@ -89,12 +89,15 @@
       }
     });
 
+    body.appendChild(section("Watch stats"));
+    body.appendChild(watchStatsCard());
+
     body.appendChild(section("App"));
     const appCard = card();
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.5.2", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.5.3", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -148,6 +151,39 @@
       body.appendChild(dbg);
     }
   };
+
+  /* ---------- Watch stats (v0.5.3) ----------
+   * Totals from local data only — see watchStats.js for the sources
+   * (as_watched_* / as_prog_* / as_history) and the honest-counting
+   * rules. Quiet rows in the same you-card style as the rest of the
+   * page; the empty case gets one muted line instead of zeros. */
+  function watchStatsCard() {
+    const stats = window.readWatchStats
+      ? readWatchStats(store, Object.keys(localStorage), historyList())
+      : { episodes: 0, seconds: 0 };
+    const c = card();
+    if (stats.episodes === 0 && stats.seconds === 0) {
+      const note = document.createElement("div");
+      note.className = "you-stats-note";
+      note.textContent = "No episodes watched yet — episodes you watch will show up here.";
+      c.appendChild(note);
+      return c;
+    }
+    const mkRow = (ico, label, value) => {
+      const r = document.createElement("div");
+      r.className = "you-row";
+      r.style.cursor = "default";
+      r.innerHTML = `<span class="ico">${ico}</span><span class="lbl">${esc(label)}</span><span class="val">${esc(value)}</span>`;
+      return r;
+    };
+    c.appendChild(mkRow(ICO.check, "Episodes watched", String(stats.episodes)));
+    c.appendChild(mkRow(ICO.clock, "Time watched", formatWatchHours(stats.seconds)));
+    const note = document.createElement("div");
+    note.className = "you-stats-note";
+    note.textContent = "Counted from saved progress on this device.";
+    c.appendChild(note);
+    return c;
+  }
 
   /* ---------- Edit Profile ---------- */
   function openEditProfile() {
@@ -245,7 +281,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.2", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.3", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -320,7 +356,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.2", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.3", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -475,7 +511,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation v0.5.2 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.2 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.5.3 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.3 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();
@@ -541,13 +577,22 @@
           <label class="field"><span>Default subtitle language</span><select id="psSub"><option>English</option><option>Japanese</option><option>None</option></select></label>
           <label class="field"><span>Default server</span><select id="psServer"><option value="auto">Auto</option><option>mimi</option><option>shiro</option><option>kuro</option><option>punch</option><option>sora</option><option>poko</option></select></label>
           <p class="muted small">Used for new anime. Auto chooses an available source for your audio preference.</p></div>
+        <div class="sub-card"><h3>Subtitles</h3><div id="psSubCard"></div>
+          <p class="muted small">Size, colour, background and outline — also adjustable while watching, from the player settings sheet.</p></div>
         <div class="sub-card"><h3>Gesture Controls</h3><div id="psGestures"></div></div>
         <div class="sub-card"><h3>Aspect Ratio</h3>
           <label class="field"><span>Default aspect ratio</span><select id="psAspect"><option>16:10</option><option>16:9</option><option>4:3</option><option>21:9</option><option>1:1</option><option>5:4</option></select></label>
           <p class="muted small">16:10 is the default. Press A in the player to cycle through the ratios while watching.</p></div>
+        <div class="sub-card"><h3>Sleep timer</h3>
+          <label class="field"><span>Stop playback after</span><select id="psSleep"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+          <p class="muted small">Playback stops automatically when the timer ends. Applies to this session only — it is not saved.</p></div>
         <div class="sub-card"><button type="button" class="sub-keys-head" id="psKeysToggle" aria-expanded="false" aria-controls="psKeysList"><span>Keyboard Shortcuts</span><span class="chev">${ICO.chevronDown}</span></button>
           <div class="sub-keys-list" id="psKeysList"><p class="muted small" style="line-height:1.9">Space / K — Play / pause<br>← → — Seek 10 seconds<br>↑ ↓ — Volume<br>Click video — Fullscreen (never pauses)<br>M — Mute / unmute<br>B — Switch Sub / Dub<br>A — Cycle aspect ratio (16:10 → 16:9 → 4:3 → 21:9 → 1:1 → 5:4)<br>F — Fullscreen<br>+ / = — Faster (0.25x steps, max 4x)<br>− — Slower (0.25x steps, min 0.25x)<br>[ / ] — Fine speed (0.1x steps)<br>N / P — Next / previous episode<br>C / V — Cycle subtitles<br>S — Stop playback<br>T — Show time / speed<br>Esc — Close player / back<br>Ctrl+R — Refresh<br>Alt+← — Back</p></div></div>`;
       body.appendChild(wrap);
+      // Subtitle style lives on its own full page (preview + font,
+      // position, reset); this row is the way in from Player settings.
+      wrap.querySelector("#psSubCard").appendChild(
+        row("CC", "Subtitle style", Subs.subStyleSummary(settings.subStyle), () => openSubtitleSettings()));
       // Keyboard shortcuts toggle — same collapsed-by-default state as
       // the player sheet, same localStorage key ("playerKeysOpen").
       const psKeysToggle = wrap.querySelector("#psKeysToggle");
@@ -570,6 +615,16 @@
       wrap.querySelector("#psAudio").onchange = (e) => { settings.defaultAudio = e.target.value; saveSettings(); };
       wrap.querySelector("#psSub").onchange = (e) => { settings.defaultSubLang = e.target.value; saveSettings(); };
       wrap.querySelector("#psServer").onchange = (e) => { settings.defaultServer = e.target.value; saveSettings(); };
+      // Sleep timer (v0.5.3, worker D) — session-only, lives in the
+      // player module; the settings page just reads/writes it through
+      // the Player API so both places always agree.
+      const psSleep = wrap.querySelector("#psSleep");
+      psSleep.value = String(window.Player?.getSleepTimer?.() || 0);
+      psSleep.onchange = (e) => {
+        const m = Number(e.target.value);
+        window.Player?.setSleepTimer?.(m);
+        if (m > 0) toast(`Sleep timer: ${m} min`);
+      };
       const g = wrap.querySelector("#psGestures");
       const mk = (label, sub, key) => {
         const r = document.createElement("div");
@@ -649,7 +704,12 @@
         sample.style.fontWeight = s.weight === "Bold" ? "700" : "400";
         sample.style.fontSize = Math.round(20 * s.size / 100) + "px";
         sample.style.color = s.textColor;
-        sample.style.background = s.bgOpacity > 0 ? `rgba(0,0,0,${s.bgOpacity / 100})` : "transparent";
+        // Same background as the real cue: the chosen colour at the
+        // chosen opacity, or a 65% box when opacity is 0 (the
+        // applySubtitleStyle fallback — the preview used to show
+        // transparent at 0 while the real cue showed the box).
+        sample.style.background = Subs.hexToRgba(s.bgColor || "#000000",
+          s.bgOpacity > 0 ? (s.bgOpacity / 100).toFixed(2) : "0.65");
         sample.style.textShadow = Subs.outlineShadow(s.outlineColor, s.outline);
         sample.style.bottom = (100 - s.position) + "%";
         Subs.applySubtitleStyle(s);
@@ -699,6 +759,7 @@
       c.appendChild(sliderRow("Vertical position", 50, 100, () => st.position, (v) => { st.position = v; }, (v) => v + "%"));
       c.appendChild(sliderRow("Outline thickness", 0, 4, () => st.outline, (v) => { st.outline = v; }, (v) => v + " dp"));
       c.appendChild(sliderRow("Background opacity", 0, 100, () => st.bgOpacity, (v) => { st.bgOpacity = v; }, (v) => v + "%"));
+      c.appendChild(swatchRow("Background color", [["Black", "#000000"], ["Grey", "#555555"], ["White", "#ffffff"], ["Navy", "#16233f"]], () => st.bgColor || "#000000", (v) => { st.bgColor = v; }));
       c.appendChild(swatchRow("Text color", [["White", "#ffffff"], ["Black", "#000000"], ["Yellow", "#ffe14d"], ["Green", "#a6f28f"], ["Pink", "#ff9db0"]], () => st.textColor, (v) => { st.textColor = v; }));
       c.appendChild(swatchRow("Outline color", [["Black", "#000000"], ["Grey", "#888888"], ["White", "#ffffff"]], () => st.outlineColor, (v) => { st.outlineColor = v; }));
       wrap.querySelector("#subReset").onclick = () => {

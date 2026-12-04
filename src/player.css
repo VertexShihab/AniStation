@@ -1,4 +1,4 @@
-/* AniStation v0.5.2 — player styles ONLY.
+/* AniStation v0.5.3 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
  * Chrome (top/bottom bars) is FULLY TRANSPARENT (v0.4.5 follow-up 2):
@@ -19,7 +19,7 @@
   aspect-ratio: 16/9; max-height: 72vh;
   display: flex; align-items: center; justify-content: center; /* centres the video when it is smaller than the wrap (v0.4.2 aspect) */ }
 #video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
-#video::cue { background: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
+#video::cue { background-color: rgba(0,0,0,.65); color: #fff; font-size: 20px; }
 
 /* --- overlays (loading / error) --- */
 .player-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -105,6 +105,24 @@
 #skipBtn { background: rgba(255,255,255,.94); color: #111; border: none; padding: 9px 16px;
   border-radius: 8px; font-weight: 700; font-size: 14px; cursor: pointer; }
 
+/* --- Auto Next countdown (v0.5.3, worker D) --- a quiet centred pill
+ * above the bottom chrome: the countdown text on the left, a white
+ * Cancel button on the right (same white-pill language as Skip).
+ * NOT .p-chrome, so the idle auto-hide never takes it away
+ * mid-countdown; the Cancel button stays clickable while idle
+ * (mouse move wakes the chrome anyway). No animation, no colour
+ * beyond the white Cancel pill. --- */
+#autoNextBox { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 7;
+  display: flex; align-items: center; gap: 12px;
+  background: rgba(0,0,0,.72); color: #fff; font-size: 14px;
+  padding: 10px 12px 10px 16px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
+#autoNextCount { font-weight: 700; font-variant-numeric: tabular-nums; }
+#autoNextCancel { background: rgba(255,255,255,.94); color: #111; border: none;
+  padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
+#autoNextCancel:hover { background: #fff; }
+#autoNextCancel:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
 /* --- in-player toast --- */
 .p-toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.8);
   color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 16px; z-index: 9; pointer-events: none; }
@@ -188,6 +206,9 @@
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   border: 1px solid var(--line); border-radius: 16px;
   box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+/* Group labels inside a picker box (v0.5.3, Subtitle style groups):
+ * quiet muted 12px labels, same role as the sheet's muted values. */
+.p-pop-head { padding: 10px 12px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .p-pop-opt { display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 10px 12px; background: none; border: none; border-radius: 10px;
   cursor: pointer; text-align: left; color: #eee; }

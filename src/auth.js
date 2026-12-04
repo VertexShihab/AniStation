@@ -1,4 +1,4 @@
-/* AniStation v0.5.2 — Auth screen (Route$Auth).
+/* AniStation v0.5.3 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — the REAL server flow, recovered from the
  *      APK (v0.4.3): the app asks AniStation's server to start the

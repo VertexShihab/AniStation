@@ -91,7 +91,13 @@ function hideLoading(el) { el.classList.add("hidden"); el.innerHTML = ""; }
 const POSTER_PLACEHOLDER = "assets/poster-placeholder.svg";
 let proxyBase = null;
 function imgUrl(u) {
-  if (!u) return "";
+  /* No cover at all: go straight to the placeholder tile instead of
+   * emitting src="" — an empty src leaves the <img> in the browser's
+   * broken state, and WebKit does not reliably fire the error event
+   * the fallback chain below depends on, so the tile would keep the
+   * broken-image glyph (clearly visible on the light theme's pale
+   * tile; the dark tile only camouflaged it). */
+  if (!u) return POSTER_PLACEHOLDER;
   return proxyBase ? `${proxyBase}/img?url=${encodeURIComponent(u)}` : u;
 }
 document.addEventListener("error", (e) => {
@@ -120,7 +126,7 @@ const DEFAULT_SETTINGS = {
   doubleTapSkip: true, showSkipButton: true, autoSkip: false, autoNext: true,
   speed: 1, volume: 1, muted: false, aspectRatio: "16:10", // VLC-style; A key cycles
   subStyle: { family: "Default", weight: "Normal", size: 100, position: 90, outline: 2,
-    bgOpacity: 0, textColor: "#ffffff", outlineColor: "#000000" },
+    bgOpacity: 0, bgColor: "#000000", textColor: "#ffffff", outlineColor: "#000000" },
   notif: { newEpisode: true, announcements: true, appUpdates: true, test: false },
   download: { wifiOnly: false },
   haptics: false, adult: false,
@@ -165,6 +171,14 @@ function saveProgressFor(id, ep, seconds, duration) {
   if (duration && seconds > duration - 20) store.set(progKey(id, ep), 0);
   else store.set(progKey(id, ep), Math.floor(seconds));
 }
+/* Reset a finished episode's saved progress to 0, unconditionally.
+ * saveProgressFor() above can only store 0 when it is handed a
+ * position past duration - 20 — a stale currentTime / unknown
+ * duration at the ended -> auto-advance transition used to re-store
+ * a mid-episode position instead (live: as_prog_21_200 read 48
+ * after Auto Next 200 -> 201). A direct reset has no such
+ * dependency, so every finished-episode path uses this. */
+function resetProgressFor(id, ep) { store.set(progKey(id, ep), 0); }
 function getProgress(id, ep) { return store.get(progKey(id, ep), 0); }
 
 /* confirm dialog helper */
@@ -757,7 +771,12 @@ async function loadHome(force) {
 }
 /* Continue Watching card — Shorts-style shelf card (v0.4.2), with the
  * red progress bar under the poster and "Episode N · Xm left" in the
- * meta line. Same bar as the v0.4.0 grid card, now on the tall poster. */
+ * meta line. Same bar as the v0.4.0 grid card, now on the tall poster.
+ * v0.5.3: a kebab on the poster (same shared menu as My List /
+ * episode rows) with "Remove from Continue Watching" — until now
+ * the only way to remove an item was History → Clear history, which
+ * wipes everything. Removing one item drops its history entry and
+ * its resume position for that episode; the Watched mark stays. */
 function continueCard(it) {
   const d = document.createElement("div");
   d.className = "yt-short";
@@ -768,11 +787,29 @@ function continueCard(it) {
     ? `Episode ${it.episode} · ${Math.max(0, Math.round((dur - prog) / 60))}m left`
     : `Episode ${it.episode}`;
   const cover = it.cover || "";
-  d.innerHTML = `<div class="yt-short-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false"><span class="yt-prog"><i style="width:${pct}%"></i></span></div>
+  d.innerHTML = `<div class="yt-short-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy" draggable="false"><span class="yt-prog"><i style="width:${pct}%"></i></span><button class="cw-kebab kebab" aria-label="More options">${ICO.more}</button></div>
     <div class="yt-title">${esc(it.title)}</div>
     <div class="yt-meta">${esc(left)}${it.at ? ` · ${esc(relTime(it.at))}` : ""}</div>`;
   d.onclick = () => openDetails(it.anilistId);
+  d.querySelector(".cw-kebab").onclick = (e) => { e.stopPropagation(); openContinueKebab(e, it); };
   return d;
+}
+function openContinueKebab(e, it) {
+  const menu = els.kebabMenu;
+  menu.innerHTML = "";
+  const b = document.createElement("button");
+  b.textContent = "Remove from Continue Watching";
+  b.onclick = () => {
+    menu.classList.add("hidden");
+    store.set("as_history", historyList().filter((x) => x.anilistId !== it.anilistId));
+    store.del(progKey(it.anilistId, it.episode));
+    renderHomeFeed();
+    toast("Removed from Continue Watching");
+  };
+  menu.appendChild(b);
+  menu.style.left = Math.min(e.clientX, window.innerWidth - 220) + "px";
+  menu.style.top = e.clientY + "px";
+  menu.classList.remove("hidden");
 }
 /* Home, v0.4.0 + v0.4.2 shelves — the WHOLE page is YouTube-like:
  * chips row on top, then Shorts-style horizontal shelves (tall 2:3

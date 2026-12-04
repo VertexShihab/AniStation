@@ -1,4 +1,4 @@
-/* AniStation v0.5.2 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.5.3 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -27,7 +27,11 @@
  * persist globally AND per anime (server, audio, subtitle, volume,
  * aspect ratio) in settings.perAnime. Playback speed does NOT persist
  * across stream starts (v0.4.5, Workstream D): every stream starts at
- * the explicit 1x default and + / - / [ ] change it while watching. */
+ * the explicit 1x default and + / - / [ ] change it while watching.
+ * v0.5.3 (worker D): Auto Next shows a 5s countdown overlay with
+ * Cancel before advancing; sleep timer 15/30/60 min (session-only,
+ * player sheet + You → Player settings) stops playback when it ends.
+ * Pure timer math lives in playerTimers.js (node-tested). */
 (function () {
   const IDLE_MS = 3000;
   const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
@@ -49,6 +53,7 @@
       <button id="btnGear" class="p-btn" aria-label="Settings"></button>
     </div>
     <div id="skipBox" class="hidden"><button id="skipBtn">Skip Intro</button></div>
+    <div id="autoNextBox" class="hidden"><span>Next episode in <span id="autoNextCount">5</span>s</span><button id="autoNextCancel" type="button">Cancel</button></div>
     <div id="pToast" class="p-toast hidden"></div>
     <div class="p-flash p-flash-l" id="flashL"></div>
     <div class="p-flash p-flash-r" id="flashR"></div>
@@ -106,9 +111,24 @@
   let overChrome = false;
   let scrubbing = false;
   let pendingSeek = null;
-  let pendingResume = 0; // resume target (s) — applied on loadedmetadata, when duration is known
+  // Seek-storm guard (v0.5.3 fix round): nudges that arrive while a
+  // seek is still in flight are coalesced here and land as one seek
+  // when it completes (see nudge / flushPendingNudge).
+  let pendingNudge = 0;
+  let nudgeFlushTimer = 0;
+  // Resume state (v0.5.3 — see maybeResumeSeek below for the root
+  // cause): resumeTarget is the saved position for the current load
+  // (0 = none); resumeReloadTries counts the full-reload recoveries
+  // after a bufferAppendError, capped at one per stream start so a
+  // deterministically failing stream can never reload in a loop.
+  let resumeTarget = 0;
+  let resumeReloadTries = 0;
   let seekGuard = 0;
   let sheetOpen = false;
+  let autoNextTimer = 0;   // interval id for the 5s Auto Next countdown
+  let autoNextLeft = 0;    // seconds left in the countdown
+  let autoNextGen = 0;     // gen captured when the countdown started
+  let sleepTimer = { minutes: 0, endsAt: 0, timeoutId: 0 }; // session-only, never persisted
   let subTracks = [];        // {label, lang, url, el}
   let subIndex = -1;
   let lastSubIndex = -1;     // last subtitle track that was showing — CC toggle restores it
@@ -238,17 +258,43 @@
     document.body.classList.toggle("player-mode", isPopupOpen());
     syncTopBars(); // popup open/close/mini re-derives the top-bar hide
   }
+  /* v0.5.3: after the player closes, the details episode list
+   * would stay stale (Watched / resume progress from the episode
+   * just played only shows after a re-render). Re-render the list
+   * — but only when the episode just closed belongs to the anime
+   * the details page is currently showing; the player can also be
+   * opened from Downloads / History for another anime, and
+   * re-rendering that list would be wrong. stop() already saved
+   * progress (and pushHistory marked the episode watched at
+   * playback start), so the re-render reads fresh store values.
+   * `played` is the ctx captured BEFORE stop() nulls it. */
+  function refreshDetailsIfPlayed(played) {
+    if (!played || !window.Details?.currentDetails) return;
+    if (window.Details.currentDetails.anilistId !== played.details.anilistId) return;
+    if (window.Details.refreshEpisodes) Details.refreshEpisodes();
+  }
   function closePopup() {
+    const played = ctx;
     stop();
     els.playerPopup.classList.add("hidden");
     els.playerSlot.appendChild(wrap);
     if (window.updateBackBtn) updateBackBtn();
     if (window.Details) Details.showDetails();
+    refreshDetailsIfPlayed(played);
     syncPlayerTitlebar(); // v0.4.5: full titlebar returns
   }
   function open(c) {
     const switched = ctx && (ctx.details.anilistId !== c.details.anilistId || ctx.episode !== c.episode);
-    if (switched) saveProgress(true);
+    if (switched) {
+      // A finished episode keeps progress 0: if the outgoing video
+      // had ended, reset it outright instead of saving currentTime —
+      // that save re-stored a stale mid-episode position at the
+      // auto-advance transition (live: as_prog_21_200 read 48 after
+      // Auto Next 200 -> 201). A mid-episode switch still saves the
+      // resume position as before.
+      if (video.ended) resetProgressFor(ctx.details.anilistId, ctx.episode);
+      else saveProgress(true);
+    }
     gen++;
     const g = gen;
     ctx = { ...c };
@@ -262,6 +308,8 @@
     q("#playerError").classList.add("hidden");
     q("#skipBox").classList.add("hidden");
     closeSheet();
+    cancelAutoNext(); // a countdown from the previous episode never survives a new open
+    armSleepTestHook(); // hidden dev hook: as_sleep_test_minutes (see sleep timer)
     showLoading(true);
     // v0.4.5 (Workstream D): every stream starts at the explicit 1x
     // default — a previous episode's speed never carries over. The
@@ -276,7 +324,8 @@
     paintMute();
     q("#volBar").value = Math.round(video.volume * 100);
     refreshTries = 0;
-    pendingResume = 0;
+    resumeTarget = 0;
+    resumeReloadTries = 0;
     subTracks = [];
     subIndex = -1;
     lastSubIndex = -1;
@@ -310,8 +359,14 @@
     // toggleFullscreen).
     if (fsOn) { fsOn = false; document.exitFullscreen(); }
     gen++;
-    saveProgress(true);
+    // Same finished-episode rule as open(): closing during the Auto
+    // Next countdown must not re-save a stale position for an
+    // episode that already ended — its progress is 0.
+    if (video.ended && ctx) resetProgressFor(ctx.details.anilistId, ctx.episode);
+    else saveProgress(true);
     ctx = null;
+    resumeTarget = 0;
+    cancelAutoNext(); // never leave a countdown running past a close
     if (hls) { try { hls.destroy(); } catch { /* ignore */ } hls = null; }
     video.pause();
     video.removeAttribute("src");
@@ -413,12 +468,19 @@
     hideError();
     showLoading(true);
     refreshTries = 0;
+    // resumeReloadTries is NOT reset here: it is per stream start
+    // (reset in open()/playOffline()), so a reload after a
+    // bufferAppendError cannot chain into another reload forever.
     const resumeAt = getProgress(ctx.details.anilistId, ctx.episode);
+    resumeTarget = resumeAt > 10 ? resumeAt : 0;
     if (window.Hls && Hls.isSupported()) {
       if (hls) { try { hls.destroy(); } catch { /* ignore */ } }
       // startFragPrefetch: fetch the first fragment while the manifest
       // is still parsing — shaves the first-frame wait (v0.3.0).
-      hls = new Hls({ maxBufferLength: 60, startFragPrefetch: true });
+      // startPosition (v0.5.3): start AT the resume position instead
+      // of playing from 0 and seeking later — the mid-stream seek on
+      // loadedmetadata was the bufferAppendError (see maybeResumeSeek).
+      hls = new Hls({ maxBufferLength: 60, startFragPrefetch: true, startPosition: PlaybackHelpers.resumeStartPosition(resumeAt) });
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (g !== gen) return;
         diag.tManifest = performance.now();
@@ -426,7 +488,9 @@
         showLoading(false);
         paintMarks();
         renderSubtitleTracks(data.tracks || []);
-        pendingResume = resumeAt;
+        // No pendingResume set here any more (v0.5.3): hls.js already
+        // starts at the resume position via startPosition above, and
+        // the loadedmetadata handler confirms it with maybeResumeSeek.
         video.play().catch(() => { /* gesture needed */ });
         pushHistory();
         if (sheetOpen) renderSheet(true);
@@ -436,6 +500,20 @@
       hls.on(Hls.Events.ERROR, (_e, err) => {
         if (!err.fatal) return;
         if (err.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          // bufferAppendError (v0.5.3): the WebKitGTK MSE failure
+          // behind the near-end resume bug. recoverMediaError cannot
+          // fix a failed append — reload the same server AT the
+          // resume position (startPosition, no mid-stream seek),
+          // once per stream start. The reload re-reads the saved
+          // progress, so it resumes where playback left off.
+          if (PlaybackHelpers.isBufferAppendError(err.details) && resumeReloadTries < 1 && g === gen) {
+            resumeReloadTries++;
+            try { hls.destroy(); } catch { /* ignore */ }
+            hls = null;
+            toast("Playback hiccup — resuming where you left off…");
+            loadFromServer(currentProvider || "shiro", g);
+            return;
+          }
           if (!hls._mediaRecovered) {
             hls._mediaRecovered = true;
             try { hls.recoverMediaError(); return; } catch { /* fall through */ }
@@ -460,7 +538,9 @@
         if (g !== gen) return;
         showLoading(false);
         renderSubtitleTracks(data.tracks || []);
-        if (resumeAt > 10 && resumeAt < video.duration - 30) video.currentTime = resumeAt;
+        // Native HLS has no startPosition — the resume seek goes
+        // through maybeResumeSeek, which waits for buffered data.
+        maybeResumeSeek();
         video.play().catch(() => {});
         pushHistory();
       }, { once: true });
@@ -639,6 +719,7 @@
       q("#seekTip").classList.remove("on");
       if (!video.duration) return;
       const t = seekRatio(ev) * video.duration;
+      resumeTarget = 0; // the user took control — never yank back to the resume point
       pendingSeek = t;
       video.currentTime = Math.max(0, Math.min(video.duration, t));
       clearTimeout(seekGuard);
@@ -710,14 +791,26 @@
     setAudioType(ctx.type === "sub" ? "dub" : "sub");
   }
   /* Prefetch (v0.3.0): warm servers + the preferred server's sources in
-   * the background; open() consumes the cache when it matches. */
+   * the background; open() consumes the cache when it matches.
+   * v0.5.3: the warmed server used to be the API-flagged default,
+   * ignoring the server the user already picked for this anime — so
+   * Watch opened on the wrong server and had to switch. The pick now
+   * mirrors serverOrder(): saved per-anime server first (read from
+   * settings.perAnime — there is no player ctx on the details page),
+   * then the global default, then the API default, then the first
+   * server. A saved server not in this episode's list is skipped. */
   function prefetch(details, episode, type) {
     const key = `${details.anilistId}-${episode}-${type}`;
     const at = Date.now();
     invoke("api_servers", { anilistId: details.anilistId, malId: details.malId || 0, episode })
       .then((sv) => {
         const list = (sv && sv[type]) || [];
-        const def = list.find((x) => x.default) || list[0];
+        const pick = PlaybackHelpers.pickPrefetchServer(list, {
+          savedServer: settings.perAnime?.[details.anilistId]?.server || null,
+          defaultServer: settings.defaultServer,
+          preferMimi: !!settings.experimental?.preferMimi,
+        });
+        const def = pick ? list.find((x) => x.id === pick) : null;
         if (!def) { prefetchCache = { key, at, servers: sv, sources: null, provider: null }; return; }
         return invoke("api_sources", {
           anilistId: details.anilistId, malId: details.malId || 0,
@@ -730,9 +823,33 @@
       })
       .catch(() => { /* prefetch is best-effort; open() falls back */ });
   }
+  /* Seek-storm guard (v0.5.3 fix round): rapid ArrowRight/Left
+   * nudges used to fire one video.currentTime seek each — 10 seeks
+   * 0.3s apart killed the stream in WebKitGTK (black screen
+   * 0:00/0:00, no recovery until reopen). A seek into an in-flight
+   * MSE append is what dies, so while video.seeking is true further
+   * nudges are coalesced into pendingNudge and land as ONE seek
+   * when the in-flight seek completes (seeked) — or after 1s at the
+   * latest, so a lost seeked event can never swallow the nudge. A
+   * single nudge still seeks immediately, exactly as before. */
   function nudge(delta) {
+    resumeTarget = 0; // a manual seek cancels any pending resume
+    if (video.seeking) {
+      pendingNudge += delta;
+      flash(delta > 0 ? "r" : "l", delta > 0 ? `+${delta}s` : `${delta}s`);
+      clearTimeout(nudgeFlushTimer);
+      nudgeFlushTimer = setTimeout(flushPendingNudge, 1000);
+      return;
+    }
     video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta));
     flash(delta > 0 ? "r" : "l", delta > 0 ? `+${delta}s` : `${delta}s`);
+  }
+  function flushPendingNudge() {
+    clearTimeout(nudgeFlushTimer);
+    if (!pendingNudge || !ctx) { pendingNudge = 0; return; }
+    const d = pendingNudge;
+    pendingNudge = 0;
+    video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + d));
   }
   function flash(side, text) {
     const node = q(side === "r" ? "#flashR" : "#flashL");
@@ -874,6 +991,7 @@
     else tryServersInOrder(g);
   };
   q("#btnDl").onclick = () => openDownloadSheet();
+  q("#autoNextCancel").onclick = () => { cancelAutoNext(); toast("Auto Next cancelled"); };
   // Back: pointerdown answers on the FIRST press (AniFam lesson — a click
   // can be swallowed while the chrome is waking or the stream is loading).
   const backBtn = q("#btnBack");
@@ -881,40 +999,95 @@
   backBtn.onclick = () => goBack();
   function goBack() {
     if (isPopupOpen()) closePopup();
-    else { stop(); if (window.Details) Details.showDetails(); }
+    else { const played = ctx; stop(); if (window.Details) Details.showDetails(); refreshDetailsIfPlayed(played); }
   }
   q("#btnAspect").onclick = () => cycleAspect();
   q("#btnMini").onclick = () => (miniMode ? exitMini() : enterMini());
-  els.miniClose.onclick = () => { stop(); if (window.Details) Details.showDetails(); };
+  els.miniClose.onclick = () => { const played = ctx; stop(); if (window.Details) Details.showDetails(); refreshDetailsIfPlayed(played); };
 
   /* video events */
-  video.addEventListener("play", () => { paintPlay(); wake(); });
+  video.addEventListener("play", () => { cancelAutoNext(); paintPlay(); wake(); });
   video.addEventListener("playing", () => {
     if (diag.tOpen && !diag.tFirstFrame) {
       diag.tFirstFrame = performance.now();
       if (sheetOpen) renderSheet(true);
     }
+    // First frame means data is buffered — a deferred resume seek is safe now.
+    maybeResumeSeek();
   });
   video.addEventListener("pause", () => { paintPlay(); wake(true); saveProgress(true); });
   video.addEventListener("waiting", () => showLoading(true));
   video.addEventListener("playing", () => showLoading(false));
-  video.addEventListener("canplay", () => showLoading(false));
-  video.addEventListener("loadedmetadata", paintMarks);
-  // Resume: duration is only known once metadata loads (MANIFEST_PARSED is too early).
-  video.addEventListener("loadedmetadata", () => {
-    if (!pendingResume) return;
-    const r = pendingResume; pendingResume = null;
-    if (r > 10 && video.duration && r < video.duration - 30) {
-      video.currentTime = r;
+  video.addEventListener("canplay", () => { showLoading(false); maybeResumeSeek(); });
+  /* ---------- resume (v0.5.3) ----------
+   * ROOT CAUSE (systematic debugging): the old code set
+   * video.currentTime = r on loadedmetadata, right after
+   * MANIFEST_PARSED had called video.play() at position 0. At that
+   * moment hls.js is still appending its FIRST fragments at position
+   * 0, so the seek lands before any data is buffered and while an
+   * append is in flight — WebKitGTK's MSE answers bufferAppendError.
+   * Evidence in code: a fresh episode (resume 0, no seek) plays
+   * fine; the same stream plays fine in MiniBrowser (native HLS, no
+   * MSE seek race); the failure recurs on near-end resumes (BLEACH
+   * ep1 ~95%, ep 200) — every case with a real resume target.
+   * FIX: hls.js starts AT the target (startPosition in
+   * loadSourcesIntoPlayer), so normally no seek happens at all.
+   * maybeResumeSeek is the fallback for the paths that cannot use
+   * startPosition (native HLS) or where hls.js ignored it: it
+   * confirms the start position, or seeks only once buffered data
+   * exists, and re-runs on progress / canplay / playing until it can.
+   * It runs on every one of those events but is cheap and clears
+   * resumeTarget the moment the resume is confirmed or applied, so
+   * it never re-seeks after the user has taken control. A manual
+   * seek (scrub, nudge) clears resumeTarget first (see below). */
+  function maybeResumeSeek() {
+    if (!resumeTarget || !ctx) return;
+    const r = resumeTarget;
+    // Already there: startPosition put playback at the resume point.
+    // Confirm it, toast once, and clear the target.
+    if (Math.abs(video.currentTime - r) <= 2) {
+      resumeTarget = 0;
       toast(`Resumed at ${fmtTime(r)}`);
+      return;
     }
-  });
+    // Duration is known now: refuse a target past the end instead of
+    // seeking into the credits (a stale save whose duration was
+    // unknown when it was stored). Playback continues from wherever
+    // hls.js started it; nothing is lost that a fresh start would keep.
+    if (video.duration && !PlaybackHelpers.isValidResume(r, video.duration)) {
+      resumeTarget = 0;
+      return;
+    }
+    // No fragment appended yet — the SourceBuffer is not ready and a
+    // seek now is exactly what trips bufferAppendError in WebKitGTK.
+    // Leave resumeTarget set: progress / canplay / playing re-run
+    // this once data exists.
+    if (!PlaybackHelpers.hasBufferedData(PlaybackHelpers.timeRangesToArray(video.buffered))) return;
+    video.currentTime = r;
+    resumeTarget = 0;
+    toast(`Resumed at ${fmtTime(r)}`);
+  }
+  video.addEventListener("loadedmetadata", paintMarks);
+  video.addEventListener("loadedmetadata", () => { maybeResumeSeek(); });
   video.addEventListener("timeupdate", paintTime);
+  // Fragments appending is the retry signal for a deferred resume
+  // seek (loadedmetadata fired before any data was buffered).
   video.addEventListener("progress", paintBuffer);
+  video.addEventListener("progress", () => { maybeResumeSeek(); });
   video.addEventListener("ended", () => {
     saveProgress(true);
-    if (settings.autoNext) playEpisodeDelta(1, true);
+    // The episode finished: its saved progress is 0, whatever
+    // currentTime / duration read as at this moment (a stale value
+    // here used to survive into the next episode's transition).
+    if (ctx) resetProgressFor(ctx.details.anilistId, ctx.episode);
+    if (settings.autoNext) startAutoNextCountdown();
   });
+  // Seeking mid-countdown means "stay here" — the countdown stops
+  // instead of yanking the user to the next episode.
+  video.addEventListener("seeking", () => { cancelAutoNext(); });
+  // Seek-storm guard: land a coalesced nudge once the in-flight
+  // seek completes (see nudge / flushPendingNudge).
+  video.addEventListener("seeked", () => { flushPendingNudge(); });
   video.addEventListener("ratechange", () => {
     perAnime().speed = video.playbackRate; savePerAnime();
     settings.speed = video.playbackRate; saveSettings();
@@ -1023,9 +1196,126 @@
     Details.playEpisode(next);
   }
 
+  /* ---------- Auto Next countdown (v0.5.3, worker D) ----------
+   * When an episode ends with Auto Next on, the next episode does NOT
+   * start at once: a quiet 5s countdown overlay ("Next episode in 5s"
+   * + Cancel) appears first. Cancel stops the auto-advance — nothing
+   * plays. The countdown is guarded by the generation counter: any
+   * open()/stop() (new episode, Back, close, S key) bumps gen, and
+   * the tick aborts. It is also cancelled outright on stop/open/
+   * playOffline/enterMini and when the user seeks or presses play
+   * mid-countdown (they chose to stay). The overlay is NOT .p-chrome,
+   * so the idle auto-hide never takes it away mid-countdown. On the
+   * last episode there is no next episode, so no overlay appears at
+   * all — same silence as the old direct advance. */
+  function cancelAutoNext() {
+    clearInterval(autoNextTimer);
+    autoNextTimer = 0;
+    autoNextLeft = 0;
+    q("#autoNextBox").classList.add("hidden");
+  }
+  function startAutoNextCountdown() {
+    if (!ctx || !window.Details) return;
+    const counts = Details.epCounts();
+    if (!PlayerTimers.hasNextEpisode(ctx.episode, counts[ctx.type])) return;
+    cancelAutoNext();
+    autoNextLeft = PlayerTimers.autoNextSeconds(readAutoNextTestSeconds());
+    autoNextGen = gen;
+    q("#autoNextCount").textContent = String(autoNextLeft);
+    q("#autoNextBox").classList.remove("hidden");
+    wake(true);
+    autoNextTimer = setInterval(() => {
+      if (autoNextGen !== gen || !ctx) { cancelAutoNext(); return; }
+      autoNextLeft = PlayerTimers.tickCountdown(autoNextLeft);
+      if (autoNextLeft <= 0) {
+        cancelAutoNext();
+        // Final guarantee for the finished episode: reset its saved
+        // progress AFTER the advance returns, so no write from the
+        // transition itself (open()'s outgoing-episode save, a late
+        // pause/timeupdate) can leave a stale mid-episode value
+        // behind. open() already resets on video.ended; this covers
+        // any other ordering of the same writes.
+        const finished = { id: ctx.details.anilistId, ep: ctx.episode };
+        playEpisodeDelta(1, true);
+        resetProgressFor(finished.id, finished.ep);
+        return;
+      }
+      q("#autoNextCount").textContent = String(autoNextLeft);
+    }, 1000);
+  }
+
+  /* HIDDEN TEST HOOK (not in any UI): localStorage key
+   * "as_autonext_test_seconds" = N arms a one-off N-second countdown
+   * (5 < N <= 300, see PlayerTimers.autoNextSeconds) for the NEXT
+   * Auto Next countdown only, then the key is consumed (removed) —
+   * the same one-off pattern as as_sleep_test_minutes. Set it to
+   * "30" in DevTools before the episode ends and automation has 30s
+   * to click Cancel mid-countdown; the shipped UI always counts
+   * down from 5s. */
+  function readAutoNextTestSeconds() {
+    let raw = null;
+    try { raw = localStorage.getItem("as_autonext_test_seconds"); } catch { /* ignore */ }
+    if (raw == null) return 0;
+    try { localStorage.removeItem("as_autonext_test_seconds"); } catch { /* ignore */ }
+    return raw;
+  }
+
+  /* ---------- sleep timer (v0.5.3, worker D) ----------
+   * Session-only: the choice lives in memory, never in settings, so a
+   * timer set while watching never survives an app restart. The UI
+   * offers ONLY Off / 15 / 30 / 60 min (player sheet + You → Player
+   * settings). When the timer ends, playback pauses and a toast says
+   * so; if nothing is playing (or it is already paused) it just
+   * clears. Re-picking replaces the running timer; Off cancels it.
+   * HIDDEN TEST HOOK (not in any UI): localStorage key
+   * "as_sleep_test_minutes" = N arms a one-off N-minute timer when
+   * playback starts, then the key is consumed (removed). Set it to "1"
+   * in DevTools, reload, play an episode, and playback stops after
+   * one minute. The same path is reachable from the console as
+   * Player.setSleepTimer(1) — it accepts any positive minute value,
+   * the UI just never offers one. */
+  const SLEEP_OPTIONS = PlayerTimers.SLEEP_OPTIONS;
+  function sleepLabel() {
+    return PlayerTimers.sleepLabel(sleepTimer.minutes, sleepTimer.endsAt, Date.now());
+  }
+  function setSleepTimer(minutes) {
+    clearTimeout(sleepTimer.timeoutId);
+    minutes = Math.floor(Number(minutes) || 0);
+    if (minutes <= 0) {
+      sleepTimer = { minutes: 0, endsAt: 0, timeoutId: 0 };
+      if (sheetOpen) renderSheet();
+      return 0;
+    }
+    sleepTimer = {
+      minutes,
+      endsAt: Date.now() + minutes * 60000,
+      timeoutId: setTimeout(fireSleepTimer, minutes * 60000),
+    };
+    if (sheetOpen) renderSheet();
+    return minutes;
+  }
+  function fireSleepTimer() {
+    sleepTimer = { minutes: 0, endsAt: 0, timeoutId: 0 };
+    if (ctx && !video.paused) {
+      video.pause();
+      toast("Sleep timer ended — playback stopped");
+    }
+    if (sheetOpen) renderSheet();
+  }
+  function armSleepTestHook() {
+    // One-off dev hook: consumed on first playback start (see above).
+    let testMin = 0;
+    try { testMin = Number(localStorage.getItem("as_sleep_test_minutes") || 0); } catch { /* ignore */ }
+    if (testMin > 0) {
+      try { localStorage.removeItem("as_sleep_test_minutes"); } catch { /* ignore */ }
+      setSleepTimer(testMin);
+    }
+  }
+
   /* ---------- mini player ---------- */
   function enterMini() {
     miniMode = true;
+    cancelAutoNext(); // browsing in mini: no auto-advance from the ended frame
     els.miniTitle.textContent = `${titleOf(ctx.details)} — Ep ${ctx.episode}`;
     els.miniSlot.appendChild(wrap);
     els.miniPlayer.classList.remove("hidden");
@@ -1146,6 +1436,10 @@
     if (subTracks.length) {
       html += setRow(`<span class="cc-mark">CC</span>`, "Subtitles",
         subIndex >= 0 ? (subTracks[subIndex]?.label || subTracks[subIndex]?.lang || "") : "Off", "sub");
+      // Subtitle style (v0.5.3): size / colour / background / outline,
+      // same settings.subStyle as You → Subtitle settings — picking
+      // here applies live through Subs.applySubtitleStyle (#cueStyle).
+      html += setRow(ICO.captions, "Subtitle style", Subs.subStyleSummary(settings.subStyle), "substyle");
     }
     // Server
     if (!ctx?.offline) html += setRow(ICO.server, "Server", currentProvider || "Auto", "server");
@@ -1160,6 +1454,8 @@
     // Auto Skip / Auto Next
     html += tglRow(ICO.skipFwd, "Auto Skip", "Skip intro / outro automatically", settings.autoSkip, "swAutoSkip");
     html += tglRow(ICO.play, "Auto Next", "Play the next episode automatically", settings.autoNext, "swAutoNext");
+    // Sleep timer (v0.5.3, worker D) — session-only, UI offers 15/30/60 only.
+    html += setRow(ICO.moon, "Sleep timer", sleepLabel(), "sleep");
     // Keyboard shortcuts — collapsed by DEFAULT (the list is long);
     // the header toggles it open/closed. State persists in
     // localStorage ("playerKeysOpen", shared with the You → Player
@@ -1224,6 +1520,27 @@
     } else if (kind === "sub") {
       html = popOpt("Off", "", subIndex < 0, `data-cc="-1"`)
         + subTracks.map((t, i) => popOpt(t.label || t.lang || ("Track " + (i + 1)), "", subIndex === i, `data-cc="${i}"`)).join("");
+    } else if (kind === "substyle") {
+      // Grouped quick style: the four live ::cue settings (size,
+      // text colour, background opacity, outline). Font family,
+      // weight and vertical position stay on the full Subtitle
+      // settings page — position is baked into the VTT at load, so
+      // it cannot change live mid-episode.
+      const st = settings.subStyle;
+      const eq = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+      const head = (t) => `<div class="p-pop-head">${esc(t)}</div>`;
+      html = head("Size")
+        + [["Small", "75%", 75], ["Default", "100%", 100], ["Large", "125%", 125], ["Extra large", "150%", 150]]
+          .map(([n, d, v]) => popOpt(n, d, st.size === v, `data-ssize="${v}"`)).join("")
+        + head("Text colour")
+        + [["White", "#ffffff"], ["Yellow", "#ffe14d"], ["Green", "#a6f28f"], ["Pink", "#ff9db0"], ["Black", "#000000"]]
+          .map(([n, h]) => popOpt(n, "", eq(st.textColor, h), `data-scolor="${h}"`)).join("")
+        + head("Background")
+        + [["Default", "65% box", 0], ["Light", "25%", 25], ["Medium", "50%", 50], ["Strong", "80%", 80]]
+          .map(([n, d, v]) => popOpt(n, d, st.bgOpacity === v, `data-sbg="${v}"`)).join("")
+        + head("Outline")
+        + [["None", "0 dp", 0], ["Thin", "1 dp", 1], ["Normal", "2 dp", 2], ["Thick", "4 dp", 4]]
+          .map(([n, d, v]) => popOpt(n, d, st.outline === v, `data-soutline="${v}"`)).join("");
     } else if (kind === "server") {
       const order = serverOrder().map((s) => s.id);
       const ids = [...order, ...PROVIDER_ORDER.filter((id) => !order.includes(id))];
@@ -1234,6 +1551,10 @@
     } else if (kind === "speed") {
       html = SPEEDS.map((s) => popOpt(fmtSpeed(s), "",
         video.playbackRate === s, `data-sp="${s}"`)).join("");
+    } else if (kind === "sleep") {
+      html = popOpt("Off", "No timer", sleepTimer.minutes === 0, `data-st="0"`)
+        + SLEEP_OPTIONS.map((m) => popOpt(m + " min", "Stop playback after " + m + " minutes",
+          sleepTimer.minutes === m, `data-st="${m}"`)).join("");
     }
     pop.innerHTML = html;
     pop.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
@@ -1249,6 +1570,17 @@
       closePop();
       selectSubtitle(idx).then(() => { if (sheetOpen) renderSheet(); });
     });
+    // Subtitle style picks apply live (same store as the full page)
+    // and refresh the row's summary value.
+    const applySubStyle = () => {
+      saveSettings();
+      Subs.applySubtitleStyle(settings.subStyle);
+      closePop(); renderSheet();
+    };
+    pop.querySelectorAll("[data-ssize]").forEach((b) => b.onclick = () => { settings.subStyle.size = Number(b.dataset.ssize); applySubStyle(); });
+    pop.querySelectorAll("[data-scolor]").forEach((b) => b.onclick = () => { settings.subStyle.textColor = b.dataset.scolor; applySubStyle(); });
+    pop.querySelectorAll("[data-sbg]").forEach((b) => b.onclick = () => { settings.subStyle.bgOpacity = Number(b.dataset.sbg); applySubStyle(); });
+    pop.querySelectorAll("[data-soutline]").forEach((b) => b.onclick = () => { settings.subStyle.outline = Number(b.dataset.soutline); applySubStyle(); });
     pop.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => {
       closePop(); closeSheet(); showLoading(true); loadFromServer(b.dataset.s, gen);
     });
@@ -1259,6 +1591,12 @@
     pop.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
       closePop();
       setSpeed(Number(b.dataset.sp)); // toasts + re-renders the sheet
+    });
+    pop.querySelectorAll("[data-st]").forEach((b) => b.onclick = () => {
+      closePop();
+      const m = Number(b.dataset.st);
+      setSleepTimer(m); // re-renders the sheet with the new value
+      if (m > 0) toast(`Sleep timer: ${m} min`);
     });
     popKind = kind;
     pop.classList.remove("hidden");
@@ -1400,7 +1738,7 @@
   }
 
   /* ---------- offline playback (downloaded episode) ---------- */
-  async function playOffline(details, dl, url) {
+  async function playOffline(details, dl, url, isRetry) {
     gen++;
     const g = gen;
     ctx = { details, episode: dl.episode, type: dl.type_ || "sub", offline: true, dlId: dl.id };
@@ -1411,6 +1749,8 @@
     q("#playerError").classList.add("hidden");
     q("#skipBox").classList.add("hidden");
     closeSheet();
+    cancelAutoNext(); // a countdown from the previous episode never survives a new open
+    armSleepTestHook(); // hidden dev hook: as_sleep_test_minutes (see sleep timer)
     showLoading(true);
     // v0.4.5 (Workstream D): offline streams start at 1x too (see open()).
     video.playbackRate = 1;
@@ -1427,21 +1767,37 @@
     skipState = { intro: null, outro: null };
     subTracks = [];
     subIndex = -1;
+    // One bufferAppendError reload per offline stream start — a retry
+    // re-enters playOffline, so the counter resets only on a fresh
+    // open, never on the retry itself (else the reload could loop).
+    if (!isRetry) resumeReloadTries = 0;
     video.querySelectorAll("track").forEach((t) => t.remove());
     await ensureProxyBase();
     const resumeAt = getProgress(details.anilistId, dl.episode);
+    resumeTarget = resumeAt > 10 ? resumeAt : 0;
     if (window.Hls && Hls.isSupported()) {
       if (hls) { try { hls.destroy(); } catch { /* ignore */ } }
-      hls = new Hls({ maxBufferLength: 60 });
+      // Same v0.5.3 resume fix as the online path: start AT the
+      // resume position (startPosition), no loadedmetadata seek.
+      hls = new Hls({ maxBufferLength: 60, startPosition: PlaybackHelpers.resumeStartPosition(resumeAt) });
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (g !== gen) return;
         showLoading(false);
-        pendingResume = resumeAt;
         video.play().catch(() => {});
         pushHistory();
       });
       hls.on(Hls.Events.ERROR, (_e, err) => {
         if (!err.fatal) return;
+        // Same bufferAppendError recovery as online (v0.5.3): reload
+        // the downloaded file AT the resume position, once.
+        if (PlaybackHelpers.isBufferAppendError(err.details) && resumeReloadTries < 1 && g === gen) {
+          resumeReloadTries++;
+          try { hls.destroy(); } catch { /* ignore */ }
+          hls = null;
+          toast("Playback hiccup — resuming where you left off…");
+          playOffline(details, dl, url, true).catch(() => showError("Offline playback error. Try another episode."));
+          return;
+        }
         showError("Offline playback error. Try another episode.");
       });
       hls.loadSource(url);
@@ -1451,6 +1807,9 @@
       video.addEventListener("loadedmetadata", () => {
         if (g !== gen) return;
         showLoading(false);
+        // The native offline path never resumed at all before
+        // (v0.5.3): same deferred seek as the online native path.
+        maybeResumeSeek();
         video.play().catch(() => {});
         pushHistory();
       }, { once: true });
@@ -1481,6 +1840,11 @@
     downloadEpisode,
     downloadCurrent,
     playOffline,
+    // Sleep timer (v0.5.3, worker D) — session-only. The UI offers
+    // 15/30/60; setSleepTimer accepts any positive minute value so the
+    // coordinator can prove the stop live with Player.setSleepTimer(1).
+    setSleepTimer,
+    getSleepTimer: () => sleepTimer.minutes,
     mount() { els.playerSlot.appendChild(wrap); },
   };
   // mount the player into the details slot on load

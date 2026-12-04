@@ -1,11 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="300" height="420" viewBox="0 0 300 420">
   <!-- No background rect on purpose: this tile is transparent and the thumb
        container's own theme-aware background shows through, so the
-       placeholder matches dark and light themes on every engine. -->
-  <g fill="none" stroke="#6e6e73" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="100" y="150" width="100" height="100" rx="16"/>
-    <circle cx="132" cy="180" r="10"/>
-    <path d="M108 232 L138 202 L158 222 L176 204 L196 224"/>
+       placeholder matches dark and light themes on every engine.
+       v0.5.3: one grey (#6e6e73, the app's light-theme muted) for both
+       the icon and the wordmark — the old #9a9aa0 text was ~2.3:1 on
+       the light tile gradient and washed out, so a failed cover read
+       as a broken-image glyph in light theme instead of a placeholder
+       tile. The artwork is centred in the middle band (y 126-294),
+       the part that survives a 16:9 object-fit:cover crop, so the
+       "AniStation" wordmark is never cropped out of wide thumbs;
+       the text is 20px bold so it stays legible at card sizes. -->
+  <g fill="none" stroke="#6e6e73" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="100" y="130" width="100" height="100" rx="16"/>
+    <circle cx="132" cy="160" r="10"/>
+    <path d="M108 212 L138 182 L158 202 L176 184 L196 204"/>
   </g>
-  <text x="150" y="290" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#9a9aa0" text-anchor="middle">AniStation</text>
+  <text x="150" y="272" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#6e6e73" text-anchor="middle">AniStation</text>
 </svg>

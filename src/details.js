@@ -23,6 +23,11 @@
   let activeTab = "episodes";
   let currentRangeStart = 1;
   let epQuery = "";
+  /* v0.5.3: "Newest first" sort for the episode list — a global
+   * persisted pref (as_ep_newest_first), oldest first by default.
+   * It only reorders what the range picker / search already
+   * selected (see visibleEpisodes + episodeSort.js). */
+  let epNewestFirst = store.get("as_ep_newest_first", false);
 
   const elsD = {};
   ["detailsLoading","detailsError","detailsBody","dCover","dTitle","dMeta","dSubMeta",
@@ -31,7 +36,7 @@
    "cardsWatchOrder","woEmpty","tabEpisodes","tabWatchOrder","tabMoreLike",
    "tabBodyEpisodes","tabBodyWatchOrder","tabBodyMoreLike","epSub","epDub",
    "epList","bulkBox","bulkFrom","bulkTo","bulkStart","bulkCancel",
-   "epSearch","epCount",
+   "epSearch","epCount","epSortBtn",
    "cardsRecs","recsEmpty","cardsRelations","cardsChars","secRelations","secChars",
    "epRangeWrap","epRangeBtn","epRangeLabel","epRangeMenu"
   ].forEach((id) => { elsD[id] = $(id); });
@@ -80,6 +85,13 @@
     if (elsD.epSearch) elsD.epSearch.value = "";
     hideLoading(elsD.detailsLoading);
     elsD.detailsBody.classList.remove("hidden");
+    /* The cover img is REUSED across anime: clear the previous
+     * anime's image-fallback state first, or a cover whose
+     * placeholder failed (step 4 / visibility:hidden in app.js)
+     * would leave the next anime's cover invisible even when its
+     * own cover loads fine. */
+    elsD.dCover.removeAttribute("data-step");
+    elsD.dCover.style.visibility = "";
     elsD.dCover.src = imgUrl(coverOf(d));
     elsD.dCover.dataset.raw = coverOf(d);
     elsD.dCover.dataset.fallback = d.thumbnailImage || "";
@@ -350,20 +362,36 @@
    * episodes of the current Sub/Dub list. While a query is active
    * the range filter is ignored (the range itself is untouched —
    * picking a range never clears the search, and clearing the
-   * search restores the range view). */
+   * search restores the range view).
+   * v0.5.3: "Newest first" (epNewestFirst) only REORDERS the list
+   * the filters above produced — it never changes which episodes
+   * are visible. Search matches reverse as a whole (newest match
+   * first); a range slice reverses inside its own range. */
   function visibleEpisodes() {
     const n = epCounts()[currentType];
+    let out;
     if (epQuery) {
-      const out = [];
+      out = [];
       for (let ep = 1; ep <= n; ep++) if (String(ep).includes(epQuery)) out.push(ep);
-      return out;
+    } else {
+      const range = resolveRange();
+      if (!range) return [];
+      out = [];
+      for (let ep = range.start; ep <= range.end; ep++) out.push(ep);
     }
-    const range = resolveRange();
-    if (!range) return [];
-    const out = [];
-    for (let ep = range.start; ep <= range.end; ep++) out.push(ep);
-    return out;
+    return sortEpisodes(out, epNewestFirst);
   }
+  /* "Newest first" toggle (v0.5.3): a quiet toggle button in the
+   * Episodes header row, next to the search box — same pill shape
+   * as the range button, active state matches the Sub/Dub chips.
+   * Persisted (as_ep_newest_first) so the choice survives a
+   * restart; toggling only re-renders the list, it never touches
+   * the range pick or the search query. */
+  elsD.epSortBtn.onclick = () => {
+    epNewestFirst = !epNewestFirst;
+    store.set("as_ep_newest_first", epNewestFirst);
+    renderEpisodeList();
+  };
   elsD.epSearch.addEventListener("input", () => {
     epQuery = elsD.epSearch.value.trim();
     renderEpisodeList();
@@ -378,12 +406,22 @@
   });
 
   function renderEpisodeList() {
+    // The persisted flag is the source of truth: re-read it on
+    // EVERY render instead of trusting the module-level cache, so
+    // the button state, aria-pressed and the list order can never
+    // drift apart (the live failure: the button looked active while
+    // the list was ascending, after the flag had changed underneath
+    // the cached value). The toggle handler below still flips the
+    // same flag and persists it; this read just heals any drift.
+    epNewestFirst = store.get("as_ep_newest_first", false) === true;
     const counts = epCounts();
     const n = counts[currentType];
     elsD.epSub.classList.toggle("active", currentType === "sub");
     elsD.epDub.classList.toggle("active", currentType === "dub");
     elsD.epSub.disabled = counts.sub === 0;
     elsD.epDub.disabled = counts.dub === 0;
+    elsD.epSortBtn.classList.toggle("active", epNewestFirst);
+    elsD.epSortBtn.setAttribute("aria-pressed", String(epNewestFirst));
     renderRangePicker();
     elsD.epList.innerHTML = "";
     if (n === 0) {
@@ -667,6 +705,12 @@
   window.Details = {
     playEpisode,
     showDetails,
+    /* v0.5.3: the player calls this on close (player.js closePopup
+     * + the mini-player close paths) so Watched / resume progress
+     * on the episode rows updates immediately instead of staying
+     * stale until the list is re-rendered. Same renderEpisodeList
+     * path as Sub/Dub, range and search — no separate refresh. */
+    refreshEpisodes: renderEpisodeList,
     epCounts,
     get currentDetails() { return currentDetails; },
     get currentType() { return currentType; },

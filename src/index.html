@@ -67,7 +67,7 @@
     </div>
     <div class="side-foot">
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation v0.5.2</div>
+      <div class="side-version">AniStation v0.5.3</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -154,6 +154,7 @@
             <span class="ep-list-title">Episodes <span id="epCount" class="muted"></span></span>
             <span class="ep-list-tools">
               <span class="ep-search"><span data-ico="search"></span><input id="epSearch" type="text" placeholder="Search episode" aria-label="Search episode" autocomplete="off"></span>
+              <button id="epSortBtn" class="sort-btn" aria-pressed="false" aria-label="Newest first" title="Newest first"><span data-ico="sort"></span><span>Newest first</span></button>
               <div class="ep-range-wrap" id="epRangeWrap">
                 <button id="epRangeBtn" class="range-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Episode range"><span id="epRangeLabel">1-99</span><span data-ico="chevronDown"></span></button>
                 <div id="epRangeMenu" class="ep-range-menu hidden" role="menu" aria-label="Episode ranges"></div>
@@ -325,11 +326,15 @@
 <script src="icons.js"></script>
 <script src="subtitles.js"></script>
 <script src="offlineRetry.js"></script>
+<script src="playbackHelpers.js"></script>
 <script src="app.js"></script>
+<script src="playerTimers.js"></script>
 <script src="player.js"></script>
 <script src="episodeRanges.js"></script>
+<script src="episodeSort.js"></script>
 <script src="details.js"></script>
 <script src="library.js"></script>
+<script src="watchStats.js"></script>
 <script src="settings.js"></script>
 <script src="auth.js"></script>
 </body>
