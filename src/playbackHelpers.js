@@ -1,4 +1,4 @@
-/* AniStation v0.5.3 — playback helpers (pure functions, no DOM, no app state).
+/* AniStation v0.5.4 — playback helpers (pure functions, no DOM, no app state).
  * Split out of player.js so the resume + prefetch rules are unit-testable.
  * Loaded in index.html before player.js; also require()-able from node tests.
  *

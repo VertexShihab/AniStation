@@ -1,4 +1,4 @@
-/* AniStation v0.5.3 — episode sort order.
+/* AniStation v0.5.4 — episode sort order.
  * Pure function, no DOM, no app state: given the episode numbers the
  * details page is about to show (already filtered by the range picker
  * and/or the episode search), return them in the picked order.

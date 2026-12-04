@@ -184,6 +184,8 @@ fn main() {
             downloads::dl_start,
             downloads::dl_list,
             downloads::dl_delete,
+            downloads::dl_pause,
+            downloads::dl_resume,
             downloads::dl_progress,
             downloads::save_text_file,
             downloads::clear_cache,

@@ -27,9 +27,10 @@ from the APK analysis and the verified live API map in `../anistation/`
 | v0.5.1 | 2026-12-03 | Episode search in the Episodes header (range dropdown moved next to it); nav buttons moved left + levelled; title-bar search bar smaller (320px); CC button toggles subtitles on/off only; new bold refresh icon |
 | v0.5.2 | 2026-12-03 | Drag works while loading (splash drag); offline auto-retry with backoff 5/10/15/20/30s + live countdown (cold "You're offline" box, warm "Offline — showing saved data" chip, silent retry); refresh / Retry now trigger an immediate attempt without freezing; auto-recovers when the network returns |
 | v0.5.3 | 2026-12-04 | Resume bug fixed (near-end resume no longer fails with bufferAppendError); prefetch warms the saved per-anime server; ASS subtitle tags stripped; episode list re-renders on player close; light-theme cover placeholder fixed; subtitle style settings (size/colour/background/outline); Auto Next 5s countdown with Cancel; sleep timer 15/30/60 min; episode reverse sort (Newest first); Watch stats on the You page; Continue Watching items can be removed |
+| v0.5.4 | 2026-12-04 | Subtitle style redesigned to the compact segmented panel (Size S/M/L/XL bar, colour circles, Outline, Backdrop — old saved styles migrated); download total fixed (was always 0 B / 0%, downloads were never stuck) + per-segment retry + live progress; download pause/resume (segment-granularity); app icon rounded like AniFam's, same hexagon-A artwork |
 
 Releases live at
-https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.3 is
+https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.4 is
 the latest release.
 Full per-version detail is in git history, not here.
 

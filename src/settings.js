@@ -97,7 +97,7 @@
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.5.3", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.5.4", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -281,7 +281,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.3", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.4", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -356,7 +356,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.3", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.4", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -386,7 +386,11 @@
                 store.set("as_mylist", list);
               }
               if (data.history) store.set("as_history", data.history);
-              if (data.settings) { settings = { ...DEFAULT_SETTINGS, ...data.settings }; saveSettings(); applyAppearance(); Subs.applySubtitleStyle(settings.subStyle); }
+              if (data.settings) {
+                settings = { ...DEFAULT_SETTINGS, ...data.settings,
+                  subStyle: Subs.migrateSubStyle({ ...DEFAULT_SETTINGS.subStyle, ...(data.settings.subStyle || {}) }).style };
+                saveSettings(); applyAppearance(); Subs.applySubtitleStyle(settings.subStyle);
+              }
               wrap.querySelector("#bkRestoreMsg").textContent = "Restore complete.";
               toast("Backup restored");
             } catch (e) {
@@ -511,7 +515,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation v0.5.3 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.3 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.5.4 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.4 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();
@@ -704,12 +708,9 @@
         sample.style.fontWeight = s.weight === "Bold" ? "700" : "400";
         sample.style.fontSize = Math.round(20 * s.size / 100) + "px";
         sample.style.color = s.textColor;
-        // Same background as the real cue: the chosen colour at the
-        // chosen opacity, or a 65% box when opacity is 0 (the
-        // applySubtitleStyle fallback — the preview used to show
-        // transparent at 0 while the real cue showed the box).
-        sample.style.background = Subs.hexToRgba(s.bgColor || "#000000",
-          s.bgOpacity > 0 ? (s.bgOpacity / 100).toFixed(2) : "0.65");
+        // Same backdrop as the live cue (Subs.subBgRgba) — Off is
+        // transparent here too, Box is the 65% default.
+        sample.style.background = Subs.subBgRgba(s);
         sample.style.textShadow = Subs.outlineShadow(s.outlineColor, s.outline);
         sample.style.bottom = (100 - s.position) + "%";
         Subs.applySubtitleStyle(s);
@@ -755,12 +756,17 @@
       };
       c.appendChild(selRow("Font family", ["Default", "Trebuchet", "Inter", "Levenim", "Open Sans"], () => st.family, (v) => { st.family = v; }));
       c.appendChild(selRow("Font weight", ["Normal", "Bold"], () => st.weight, (v) => { st.weight = v; }));
-      c.appendChild(sliderRow("Font size", 50, 200, () => st.size, (v) => { st.size = v; }, (v) => v + "%"));
+      // The compact panel (v0.5.4) — Size / Colour / Outline /
+      // Backdrop, the same markup and state as the player sheet.
+      // Font family, weight, vertical position and the background /
+      // outline colour swatches below stay: the panel has no row
+      // for them.
+      const panel = document.createElement("div");
+      panel.innerHTML = Subs.subStylePanelHTML(st);
+      Subs.bindSubStylePanel(panel, settings.subStyle, () => { saveSettings(); paintPreview(); });
+      c.appendChild(panel);
       c.appendChild(sliderRow("Vertical position", 50, 100, () => st.position, (v) => { st.position = v; }, (v) => v + "%"));
-      c.appendChild(sliderRow("Outline thickness", 0, 4, () => st.outline, (v) => { st.outline = v; }, (v) => v + " dp"));
-      c.appendChild(sliderRow("Background opacity", 0, 100, () => st.bgOpacity, (v) => { st.bgOpacity = v; }, (v) => v + "%"));
       c.appendChild(swatchRow("Background color", [["Black", "#000000"], ["Grey", "#555555"], ["White", "#ffffff"], ["Navy", "#16233f"]], () => st.bgColor || "#000000", (v) => { st.bgColor = v; }));
-      c.appendChild(swatchRow("Text color", [["White", "#ffffff"], ["Black", "#000000"], ["Yellow", "#ffe14d"], ["Green", "#a6f28f"], ["Pink", "#ff9db0"]], () => st.textColor, (v) => { st.textColor = v; }));
       c.appendChild(swatchRow("Outline color", [["Black", "#000000"], ["Grey", "#888888"], ["White", "#ffffff"]], () => st.outlineColor, (v) => { st.outlineColor = v; }));
       wrap.querySelector("#subReset").onclick = () => {
         settings.subStyle = { ...DEFAULT_SETTINGS.subStyle };

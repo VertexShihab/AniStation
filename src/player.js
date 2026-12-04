@@ -1,4 +1,4 @@
-/* AniStation v0.5.3 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.5.4 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -1521,26 +1521,15 @@
       html = popOpt("Off", "", subIndex < 0, `data-cc="-1"`)
         + subTracks.map((t, i) => popOpt(t.label || t.lang || ("Track " + (i + 1)), "", subIndex === i, `data-cc="${i}"`)).join("");
     } else if (kind === "substyle") {
-      // Grouped quick style: the four live ::cue settings (size,
-      // text colour, background opacity, outline). Font family,
-      // weight and vertical position stay on the full Subtitle
-      // settings page — position is baked into the VTT at load, so
-      // it cannot change live mid-episode.
-      const st = settings.subStyle;
-      const eq = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
-      const head = (t) => `<div class="p-pop-head">${esc(t)}</div>`;
-      html = head("Size")
-        + [["Small", "75%", 75], ["Default", "100%", 100], ["Large", "125%", 125], ["Extra large", "150%", 150]]
-          .map(([n, d, v]) => popOpt(n, d, st.size === v, `data-ssize="${v}"`)).join("")
-        + head("Text colour")
-        + [["White", "#ffffff"], ["Yellow", "#ffe14d"], ["Green", "#a6f28f"], ["Pink", "#ff9db0"], ["Black", "#000000"]]
-          .map(([n, h]) => popOpt(n, "", eq(st.textColor, h), `data-scolor="${h}"`)).join("")
-        + head("Background")
-        + [["Default", "65% box", 0], ["Light", "25%", 25], ["Medium", "50%", 50], ["Strong", "80%", 80]]
-          .map(([n, d, v]) => popOpt(n, d, st.bgOpacity === v, `data-sbg="${v}"`)).join("")
-        + head("Outline")
-        + [["None", "0 dp", 0], ["Thin", "1 dp", 1], ["Normal", "2 dp", 2], ["Thick", "4 dp", 4]]
-          .map(([n, d, v]) => popOpt(n, d, st.outline === v, `data-soutline="${v}"`)).join("");
+      // Compact panel (v0.5.4) — the same markup and state as the
+      // Subtitle settings page: Size S/M/L/XL, colour circles,
+      // Outline None/Shadow/Outline, Backdrop Off/Box/Solid.
+      // Picks apply live and keep the panel open, so several rows
+      // can be tweaked without reopening it. Font family, weight
+      // and vertical position stay on the full settings page —
+      // position is baked into the VTT at load, so it cannot
+      // change live mid-episode.
+      html = Subs.subStylePanelHTML(settings.subStyle);
     } else if (kind === "server") {
       const order = serverOrder().map((s) => s.id);
       const ids = [...order, ...PROVIDER_ORDER.filter((id) => !order.includes(id))];
@@ -1570,17 +1559,14 @@
       closePop();
       selectSubtitle(idx).then(() => { if (sheetOpen) renderSheet(); });
     });
-    // Subtitle style picks apply live (same store as the full page)
-    // and refresh the row's summary value.
-    const applySubStyle = () => {
+    // Subtitle style picks apply live (same store as the full page).
+    // renderSheet(true) keeps this panel open and refreshes the
+    // row's summary value ("125% · Yellow") with the new choice.
+    Subs.bindSubStylePanel(pop, settings.subStyle, () => {
       saveSettings();
       Subs.applySubtitleStyle(settings.subStyle);
-      closePop(); renderSheet();
-    };
-    pop.querySelectorAll("[data-ssize]").forEach((b) => b.onclick = () => { settings.subStyle.size = Number(b.dataset.ssize); applySubStyle(); });
-    pop.querySelectorAll("[data-scolor]").forEach((b) => b.onclick = () => { settings.subStyle.textColor = b.dataset.scolor; applySubStyle(); });
-    pop.querySelectorAll("[data-sbg]").forEach((b) => b.onclick = () => { settings.subStyle.bgOpacity = Number(b.dataset.sbg); applySubStyle(); });
-    pop.querySelectorAll("[data-soutline]").forEach((b) => b.onclick = () => { settings.subStyle.outline = Number(b.dataset.soutline); applySubStyle(); });
+      renderSheet(true);
+    });
     pop.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => {
       closePop(); closeSheet(); showLoading(true); loadFromServer(b.dataset.s, gen);
     });

@@ -122,8 +122,15 @@
   /* ---------- Downloads ---------- */
   let dlPoll = 0;
   let dlItems = [];
+  // The anime whose per-episode download sub-page is open, so the 2 s
+  // poller can live-update it too — the sub-page used to be a frozen
+  // snapshot, which is why its byte count never moved.
+  let dlOpenGroup = null;
+  let dlOpenTitle = "";
+  let dlOpenCover = "";
   window.renderDownloads = async function () {
     if (window.Player) Player.stopIfPlaying();
+    dlOpenGroup = null;
     showView("view-downloads");
     els.appbarTitle.textContent = "";
     try {
@@ -133,10 +140,20 @@
     await refreshDownloads();
     clearInterval(dlPoll);
     dlPoll = setInterval(async () => {
-      if (currentView !== "view-downloads" || document.querySelector("#view-downloads").classList.contains("hidden")) return;
+      // Poll on the Downloads list AND on an open per-anime download
+      // sub-page (view-sub); skip everywhere else.
+      const onList = currentView === "view-downloads" && !document.querySelector("#view-downloads").classList.contains("hidden");
+      const onDlSub = currentView === "view-sub" && dlOpenGroup != null;
+      if (!onList && !onDlSub) return;
       const before = JSON.stringify(dlItems);
       await refreshDownloads(true);
-      if (JSON.stringify(dlItems) !== before) renderDownloadList();
+      if (JSON.stringify(dlItems) !== before) {
+        renderDownloadList();
+        if (onDlSub) {
+          const eps = dlItems.filter((x) => x.anilistId === dlOpenGroup);
+          if (eps.length) openDownloadList({ anilistId: dlOpenGroup, title: dlOpenTitle, cover: dlOpenCover, eps });
+        }
+      }
     }, 2000);
   };
   async function refreshDownloads(quiet) {
@@ -175,20 +192,36 @@
   }
   /* Per-anime DownloadList: per-episode state + delete + play offline. */
   function openDownloadList(group) {
+    dlOpenGroup = group.anilistId;
+    dlOpenTitle = group.title;
+    dlOpenCover = group.cover || "";
     openSubPage(`${group.title} — Downloads`, (body) => {
       body.innerHTML = "";
       group.eps.forEach((d) => {
         const row = document.createElement("div");
         row.className = "dl-row";
         const pct = d.sizeBytes > 0 ? Math.round((d.downloadedBytes / d.sizeBytes) * 100) : 0;
+        const segs = d.totalSegments > 0 ? ` · ${d.downloadedSegments || 0}/${d.totalSegments} segs` : "";
+        // The old line always showed "0% (X / 0 B)" because the total
+        // was unknown until the download finished. Now the total is a
+        // live estimate, so the percentage is real; before the first
+        // segment lands the segment count is shown instead of "0 B".
+        const prog = d.sizeBytes > 0
+          ? `${pct}% (${fmtBytes(d.downloadedBytes)} / ${fmtBytes(d.sizeBytes)}${segs})`
+          : d.totalSegments > 0
+            ? `${d.downloadedSegments || 0}/${d.totalSegments} segs (${fmtBytes(d.downloadedBytes)} so far)`
+            : `${fmtBytes(d.downloadedBytes)} so far`;
         const state = d.status === "done" ? `Downloaded · ${fmtBytes(d.sizeBytes)}${d.quality ? " · " + esc(d.quality) : ""}`
           : d.status === "error" ? `Failed: ${esc(d.error || "unknown error")}`
-          : `Downloading… ${pct}% (${fmtBytes(d.downloadedBytes)} / ${fmtBytes(d.sizeBytes)})`;
+          : d.status === "paused" ? `Paused — ${prog}`
+          : `Downloading… ${prog}`;
         row.innerHTML = `<img src="${esc(imgUrl(group.cover || ""))}" data-raw="${esc(group.cover || "")}" alt="" loading="lazy">
           <div class="dl-info"><div class="dl-title">Episode ${d.episode} (${esc(d.type_ || "sub")})</div>
           <div class="dl-sub">${state}</div>
-          ${d.status === "downloading" ? `<div class="dl-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
+          ${d.status === "downloading" || d.status === "paused" ? `<div class="dl-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
           ${d.status === "done" ? `<button class="btn small" data-play="1">${ICO.play} Play</button>` : ""}
+          ${d.status === "downloading" ? `<button class="btn small" data-pause="1">${ICO.pause} Pause</button>` : ""}
+          ${d.status === "paused" ? `<button class="btn small" data-resume="1">${ICO.play} Resume</button>` : ""}
           <button class="btn small" data-del="1">Delete</button>`;
         row.querySelector("[data-del]").onclick = async () => {
           if (await confirmDialog("Delete download?", `Delete Episode ${d.episode} of ${group.title} from this device?`, "Delete")) {
@@ -200,6 +233,22 @@
         };
         const playBtn = row.querySelector("[data-play]");
         if (playBtn) playBtn.onclick = () => playOffline(d);
+        const pauseBtn = row.querySelector("[data-pause]");
+        if (pauseBtn) pauseBtn.onclick = async () => {
+          await invoke("dl_pause", { id: d.id });
+          await refreshDownloads();
+          openDownloadList({ ...group, eps: dlItems.filter((x) => x.anilistId === group.anilistId) });
+        };
+        const resumeBtn = row.querySelector("[data-resume]");
+        if (resumeBtn) resumeBtn.onclick = async () => {
+          const r = await invoke("dl_resume", { id: d.id });
+          if (r && r.resumed === false) {
+            toast("Download isn't running anymore — queue the episode again to restart it.");
+            return;
+          }
+          await refreshDownloads();
+          openDownloadList({ ...group, eps: dlItems.filter((x) => x.anilistId === group.anilistId) });
+        };
         body.appendChild(row);
       });
       if (!group.eps.length) body.innerHTML = `<p class="muted">No episodes downloaded for this anime.</p>`;

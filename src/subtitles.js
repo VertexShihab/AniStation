@@ -200,28 +200,42 @@
     const n = parseInt(h, 16);
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
   }
+  /* Backdrop alpha for one subStyle (v0.5.4): the single source of
+   * truth for the cue box, used by the live ::cue rule AND the
+   * settings preview so the two can never disagree again.
+   * bgOpacity is the stored number: -1 = Off (transparent — new in
+   * v0.5.4, no old value maps to it), 0 = the old readable default
+   * (a 65% box), >0 = that percent opaque. */
+  function subBgRgba(st) {
+    const s = st || {};
+    const a = s.bgOpacity == null ? 0 : Number(s.bgOpacity);
+    if (Number.isNaN(a) || a === 0) return hexToRgba(s.bgColor || "#000000", "0.65");
+    if (a < 0) return hexToRgba(s.bgColor || "#000000", "0");
+    return hexToRgba(s.bgColor || "#000000", (a / 100).toFixed(2));
+  }
   function applySubtitleStyle(st) {
     const el = document.getElementById("cueStyle");
     if (!el) return;
     const s = st || {};
     const size = Math.round(20 * (s.size || 100) / 100);
-    // bgOpacity 0 keeps the old readable default: a 65% black box
-    // (the previous code's fallback); a chosen opacity tints the
-    // chosen background colour instead.
-    const bgA = s.bgOpacity > 0 ? (s.bgOpacity / 100).toFixed(2) : "0.65";
-    const bg = hexToRgba(s.bgColor || "#000000", bgA);
+    const bg = subBgRgba(s);
     const fam = s.family && s.family !== "Default"
       ? `"${s.family}", sans-serif` : "inherit";
     el.textContent =
       `#video::cue { color: ${s.textColor || "#ffffff"}; background-color: ${bg}; ` +
       `font-size: ${size}px; font-weight: ${s.weight === "Bold" ? "700" : "400"}; ` +
-      `font-family: ${fam}; text-shadow: ${outlineShadow(s.outlineColor || "#000000", s.outline || 2)}; }`;
+      // v0.5.4: `??` not `||` — outline 0 ("None") used to fall
+      // through to 2dp here while the settings preview passed 0
+      // straight to outlineShadow, so "None" showed no outline in
+      // the preview but a Normal shadow on the live cue. Every other
+      // value (1/2/3/4/undefined) renders exactly as before.
+      `font-family: ${fam}; text-shadow: ${outlineShadow(s.outlineColor || "#000000", s.outline ?? 2)}; }`;
   }
   /* Short summary for settings rows ("100% · White"): size percent +
    * text-colour name. Unknown hex values are shown as-is. */
   const SUB_COLOR_NAMES = {
     "#ffffff": "White", "#000000": "Black", "#ffe14d": "Yellow",
-    "#a6f28f": "Green", "#ff9db0": "Pink", "#888888": "Grey",
+    "#a6f28f": "Green", "#ff9db0": "Pink", "#888888": "Grey", "#4da3ff": "Blue",
     "#555555": "Dark grey", "#16233f": "Navy",
   };
   function subStyleSummary(st) {
@@ -231,7 +245,123 @@
     return `${s.size || 100}% · ${name}`;
   }
 
-  const api = { convertSubtitle, applySubtitleStyle, outlineShadow, stripAssTags, hexToRgba, subStyleSummary };
+  /* ---- Subtitle style panel (v0.5.4) ----
+   * The compact panel from the user's reference replaces the old
+   * list-style picker (player sheet) and the sliders/swatches
+   * (Subtitle settings page). Both places render the SAME markup
+   * from subStylePanelHTML() and wire it with bindSubStylePanel(),
+   * so they can never drift apart. Values stored in
+   * settings.subStyle are UNCHANGED — size stays a percent,
+   * outline stays dp, bgOpacity stays a percent — only the control
+   * offers fewer, named steps:
+   *  Size     S 75 / M 100 / L 125 / XL 150 (the old list's values)
+   *  Colour   six circles — the five the old UI offered, plus Blue
+   *           (#4da3ff) from the user's reference image, in its order
+   *           (White / Yellow / Blue / Green, then Pink / Black)
+   *  Outline  None 0dp / Shadow 2dp (the default) / Outline 4dp (old Thick)
+   *  Backdrop Off -1 (transparent; new) / Box 0 (the 65% default box)
+   *           / Solid 80 (the old Strong) */
+  const SUB_SIZE_STEPS = [
+    { label: "S", value: 75 }, { label: "M", value: 100 },
+    { label: "L", value: 125 }, { label: "XL", value: 150 },
+  ];
+  const SUB_TEXT_COLORS = [
+    { name: "White", hex: "#ffffff" }, { name: "Yellow", hex: "#ffe14d" },
+    { name: "Blue", hex: "#4da3ff" }, { name: "Green", hex: "#a6f28f" },
+    { name: "Pink", hex: "#ff9db0" }, { name: "Black", hex: "#000000" },
+  ];
+  const SUB_OUTLINE_STEPS = [
+    { label: "None", value: 0 }, { label: "Shadow", value: 2 }, { label: "Outline", value: 4 },
+  ];
+  const SUB_BACKDROP_STEPS = [
+    { label: "Off", value: -1 }, { label: "Box", value: 0 }, { label: "Solid", value: 80 },
+  ];
+  function nearestStep(value, steps) {
+    let best = steps[0];
+    for (const s of steps) if (Math.abs(value - s.value) < Math.abs(value - best.value)) best = s;
+    return best.value;
+  }
+  /* One-time migration (v0.5.4): snap an old-format subStyle onto
+   * the panel's steps so a saved choice survives the redesign.
+   * Canonical values are exact (75/100/125/150, 0/2/4, 0/80);
+   * anything else snaps to the nearest step: size at the midpoints
+   * 87.5 / 112.5 / 137.5; outline 1 -> Shadow (2 — the 1dp ring
+   * already carries a drop shadow) and 3 -> Outline (4 — the same
+   * 8-direction ring family); bgOpacity 1-72 -> Box (effective
+   * 65%) and 73-100 -> Solid (80%, the midpoint between the two
+   * effective opacities). Colours are stored values, never
+   * invented: an unknown hex is kept as-is (it still renders) and
+   * simply matches no circle. Pure: returns { style, changed };
+   * never mutates its input. */
+  function migrateSubStyle(st) {
+    const s = st || {};
+    const out = { ...s };
+    let changed = false;
+    const size = Number(s.size);
+    const snappedSize = Number.isFinite(size) ? nearestStep(size, SUB_SIZE_STEPS) : 100;
+    if (out.size !== snappedSize) { out.size = snappedSize; changed = true; }
+    const outline = Number(s.outline);
+    const snappedOutline = !Number.isFinite(outline) ? 2
+      : outline <= 0 ? 0 : outline < 3 ? 2 : 4;
+    if (out.outline !== snappedOutline) { out.outline = snappedOutline; changed = true; }
+    const bg = Number(s.bgOpacity);
+    let snappedBg;
+    if (!Number.isFinite(bg)) snappedBg = 0;
+    else if (bg < 0) snappedBg = bg; // Off (-1) already
+    else if (bg <= 72) snappedBg = 0;
+    else snappedBg = 80;
+    if (out.bgOpacity !== snappedBg) { out.bgOpacity = snappedBg; changed = true; }
+    return { style: out, changed };
+  }
+  /* The panel markup: four rows, labels left, controls right —
+   * Size / Colour / Outline / Backdrop, like the reference.
+   * `on` marks the current choice; data-* attributes are the same
+   * ones the old player picker used (data-ssize / data-scolor /
+   * data-sbg / data-soutline), so existing handlers keep working. */
+  function subStylePanelHTML(st) {
+    const s = st || {};
+    const eqHex = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+    const seg = (steps, attr, cur) => steps.map((o) =>
+      `<button type="button" class="ss-seg-btn${cur === o.value ? " on" : ""}" data-${attr}="${o.value}" aria-pressed="${cur === o.value}">${o.label}</button>`).join("");
+    const dots = SUB_TEXT_COLORS.map((c) => {
+      const on = eqHex(s.textColor, c.hex);
+      return `<button type="button" class="ss-dot${on ? " on" : ""}" data-scolor="${c.hex}" style="--dot:${c.hex}" title="${c.name}" aria-label="${c.name}" aria-pressed="${on}"></button>`;
+    }).join("");
+    return `<div class="ss-panel">` +
+      `<div class="ss-row"><span class="ss-lbl">Size</span><div class="ss-seg" role="group" aria-label="Subtitle size">${seg(SUB_SIZE_STEPS, "ssize", Number(s.size) || 100)}</div></div>` +
+      `<div class="ss-row"><span class="ss-lbl">Colour</span><div class="ss-dots" role="group" aria-label="Subtitle colour">${dots}</div></div>` +
+      `<div class="ss-row"><span class="ss-lbl">Outline</span><div class="ss-seg" role="group" aria-label="Subtitle outline">${seg(SUB_OUTLINE_STEPS, "soutline", Number(s.outline ?? 2))}</div></div>` +
+      `<div class="ss-row"><span class="ss-lbl">Backdrop</span><div class="ss-seg" role="group" aria-label="Subtitle backdrop">${seg(SUB_BACKDROP_STEPS, "sbg", Number(s.bgOpacity ?? 0))}</div></div>` +
+      `</div>`;
+  }
+  /* Wire one rendered panel to a live subStyle object. onPick(field)
+   * runs after every tap (save + repaint is the caller's job).
+   * Selection classes refresh in place, so the settings page —
+   * which does not re-render — stays correct without a reload. */
+  function bindSubStylePanel(root, st, onPick) {
+    if (!root || !root.querySelectorAll) return;
+    const refreshGroup = (sel, isOn) => {
+      root.querySelectorAll(sel).forEach((b) => {
+        const on = isOn(b);
+        b.classList.toggle("on", on);
+        if (b.setAttribute) b.setAttribute("aria-pressed", String(on));
+      });
+    };
+    const refreshAll = () => {
+      refreshGroup("[data-ssize]", (b) => Number(b.dataset.ssize) === Number(st.size));
+      refreshGroup("[data-scolor]", (b) => String(b.dataset.scolor || "").toLowerCase() === String(st.textColor || "").toLowerCase());
+      refreshGroup("[data-soutline]", (b) => Number(b.dataset.soutline) === Number(st.outline));
+      refreshGroup("[data-sbg]", (b) => Number(b.dataset.sbg) === Number(st.bgOpacity));
+    };
+    root.querySelectorAll("[data-ssize]").forEach((b) => b.onclick = () => { st.size = Number(b.dataset.ssize); refreshAll(); if (onPick) onPick("size"); });
+    root.querySelectorAll("[data-scolor]").forEach((b) => b.onclick = () => { st.textColor = b.dataset.scolor; refreshAll(); if (onPick) onPick("textColor"); });
+    root.querySelectorAll("[data-soutline]").forEach((b) => b.onclick = () => { st.outline = Number(b.dataset.soutline); refreshAll(); if (onPick) onPick("outline"); });
+    root.querySelectorAll("[data-sbg]").forEach((b) => b.onclick = () => { st.bgOpacity = Number(b.dataset.sbg); refreshAll(); if (onPick) onPick("bgOpacity"); });
+  }
+
+  const api = { convertSubtitle, applySubtitleStyle, outlineShadow, stripAssTags, hexToRgba, subStyleSummary,
+    subBgRgba, migrateSubStyle, subStylePanelHTML, bindSubStylePanel,
+    SUB_SIZE_STEPS, SUB_TEXT_COLORS, SUB_OUTLINE_STEPS, SUB_BACKDROP_STEPS };
   if (typeof window !== "undefined") window.Subs = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

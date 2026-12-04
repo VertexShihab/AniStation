@@ -1,4 +1,4 @@
-/* AniStation v0.5.3 — player styles ONLY.
+/* AniStation v0.5.4 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
  * Chrome (top/bottom bars) is FULLY TRANSPARENT (v0.4.5 follow-up 2):
@@ -209,6 +209,19 @@
 /* Group labels inside a picker box (v0.5.3, Subtitle style groups):
  * quiet muted 12px labels, same role as the sheet's muted values. */
 .p-pop-head { padding: 10px 12px 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* --- subtitle style panel inside the player sheet (v0.5.4) ---
+ * The player is always dark, in both themes, so the panel's
+ * theme-aware colours from styles.css are overridden here with
+ * dark values — the same dark bars + white-pill language as the
+ * reference. --- */
+.p-sheet-pop .ss-panel { padding: 6px 4px; }
+.p-sheet-pop .ss-lbl { color: rgba(255,255,255,.6); }
+.p-sheet-pop .ss-seg, .p-sheet-pop .ss-dots { background: rgba(0,0,0,.45); }
+.p-sheet-pop .ss-seg-btn { color: #eee; }
+.p-sheet-pop .ss-seg-btn:hover { background: rgba(255,255,255,.12); }
+.p-sheet-pop .ss-seg-btn.on { background: #fff; color: #000; }
+.p-sheet-pop .ss-dot.on { box-shadow: 0 0 0 2px rgba(0,0,0,.45), 0 0 0 4px #fff; }
+.p-sheet-pop .ss-seg-btn:focus-visible, .p-sheet-pop .ss-dot:focus-visible { outline-color: #fff; }
 .p-pop-opt { display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 10px 12px; background: none; border: none; border-radius: 10px;
   cursor: pointer; text-align: left; color: #eee; }

@@ -152,6 +152,16 @@ let settings = (() => {
     backup: { ...DEFAULT_SETTINGS.backup, ...(s.backup || {}) },
     perAnime: s.perAnime || {},
   };
+  /* v0.5.4: one-time migration of saved subtitle style values onto
+   * the new panel's steps (size 90 -> 100, outline 1 -> Shadow,
+   * bgOpacity 50 -> Box, ...). Canonical values pass through
+   * untouched; when anything snaps, persist it at once so the
+   * migration runs exactly once. */
+  if (typeof Subs !== "undefined" && Subs.migrateSubStyle) {
+    const mig = Subs.migrateSubStyle(merged.subStyle);
+    merged.subStyle = mig.style;
+    if (mig.changed) store.set("as_settings", merged);
+  }
   return merged;
 })();
 function saveSettings() { store.set("as_settings", settings); }

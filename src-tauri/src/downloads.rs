@@ -16,12 +16,12 @@ use crate::api::AppState;
 use crate::hls::{decode_b64url_key, decode_playlist, resolve_url, PlaybackCtx};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(target_os = "windows")]
 use std::path::Component;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 pub const DOWNLOAD_DIR_FILE: &str = "download_dir.txt";
 pub const MANIFEST_FILE: &str = "manifest.json";
@@ -44,7 +44,15 @@ pub struct DownloadEntry {
     pub size_bytes: u64,
     #[serde(rename = "downloadedBytes")]
     pub downloaded_bytes: u64,
-    /// "downloading" | "done" | "error"
+    /// Total segments in the chosen variant. Known as soon as the
+    /// variant playlist is parsed (0 before that); the frontend uses it
+    /// for segment counts and for the size estimate.
+    #[serde(rename = "totalSegments", default)]
+    pub total_segments: u32,
+    /// Segments already written to disk.
+    #[serde(rename = "downloadedSegments", default)]
+    pub downloaded_segments: u32,
+    /// "downloading" | "paused" | "done" | "error"
     pub status: String,
     pub error: Option<String>,
     #[serde(rename = "createdAt")]
@@ -53,10 +61,25 @@ pub struct DownloadEntry {
 
 /// Shared download state. `app_data_dir` is set once in `setup`
 /// (std Mutex so the sync setup closure can set it); the manifest lock
-/// serialises manifest read-modify-write cycles.
+/// serialises manifest read-modify-write cycles. `paused` /
+/// `cancelled` are the pause/resume + delete controls for running
+/// workers: a worker checks them before every segment (see
+/// `wait_if_paused`), so pausing halts fetching at the next segment
+/// boundary and resuming continues from the same segment cursor —
+/// nothing is ever re-downloaded. `pause_notify` wakes workers waiting
+/// on a pause; the 500 ms sleep in the wait loop covers a lost
+/// notification. `running` is the set of ids with a live worker: it —
+/// not the manifest status — decides whether `dl_start` must refuse a
+/// duplicate, because a worker can die with the app while its manifest
+/// row still says "downloading". Lock order everywhere: control locks,
+/// then the manifest lock — never the reverse.
 pub struct DownloadsState {
     pub app_data_dir: std::sync::Mutex<Option<PathBuf>>,
     pub manifest_lock: Mutex<()>,
+    pub paused: Mutex<HashSet<String>>,
+    pub cancelled: Mutex<HashSet<String>>,
+    pub running: Mutex<HashSet<String>>,
+    pub pause_notify: Notify,
 }
 
 impl DownloadsState {
@@ -64,7 +87,32 @@ impl DownloadsState {
         Self {
             app_data_dir: std::sync::Mutex::new(None),
             manifest_lock: Mutex::new(()),
+            paused: Mutex::new(HashSet::new()),
+            cancelled: Mutex::new(HashSet::new()),
+            running: Mutex::new(HashSet::new()),
+            pause_notify: Notify::new(),
         }
+    }
+
+    /// True when a worker is live for `id`.
+    pub async fn is_running(&self, id: &str) -> bool {
+        self.running.lock().await.contains(id)
+    }
+
+    /// True when the download is paused (worker must wait).
+    pub async fn is_paused(&self, id: &str) -> bool {
+        self.paused.lock().await.contains(id)
+    }
+
+    /// True when the download was deleted mid-flight (worker must stop).
+    pub async fn is_cancelled(&self, id: &str) -> bool {
+        self.cancelled.lock().await.contains(id)
+    }
+
+    /// Clear any stale pause/cancel markers for `id` (fresh start).
+    pub async fn clear_markers(&self, id: &str) {
+        self.paused.lock().await.remove(id);
+        self.cancelled.lock().await.remove(id);
     }
 
     pub fn set_app_data_dir(&self, dir: PathBuf) {
@@ -581,6 +629,16 @@ pub async fn dl_start(
     let quality_height = parse_quality_height(quality.as_deref());
     let id = format!("{anilist_id}-{episode}-{type_}");
     let dir = state.downloads.download_dir().await;
+    // A stale pause/cancel marker from a previous run must not affect
+    // this fresh start (lock order: control locks, then manifest lock).
+    state.downloads.clear_markers(&id).await;
+    // A live worker owns this id: never spawn a second one (resume
+    // with dl_resume instead). A dead worker leaves no `running`
+    // entry, so a stale "downloading"/"paused" row after an app
+    // restart can still be re-queued.
+    if state.downloads.is_running(&id).await {
+        return Ok(json!({ "id": id }));
+    }
     {
         let _guard = state.downloads.manifest_lock.lock().await;
         let mut entries = load_manifest(&dir);
@@ -602,6 +660,8 @@ pub async fn dl_start(
             quality: String::new(),
             size_bytes: 0,
             downloaded_bytes: 0,
+            total_segments: 0,
+            downloaded_segments: 0,
             status: "downloading".to_string(),
             error: None,
             created_at: chrono::Utc::now().timestamp(),
@@ -629,6 +689,12 @@ pub async fn dl_start(
 
 #[tauri::command]
 pub async fn dl_delete(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    // Stop a running or paused worker first: it checks the cancelled
+    // set before every segment (and before writing), so it cannot
+    // recreate files or resurrect the entry after the delete.
+    state.downloads.cancelled.lock().await.insert(id.clone());
+    state.downloads.paused.lock().await.remove(&id);
+    state.downloads.pause_notify.notify_waiters();
     let dir = state.downloads.download_dir().await;
     let folder = dir.join(&id);
     let existed = folder.exists();
@@ -639,6 +705,46 @@ pub async fn dl_delete(state: State<'_, AppState>, id: String) -> Result<Value, 
     entries.retain(|e| e.id != id);
     let _ = save_manifest(&dir, &entries);
     Ok(json!({ "id": id, "deleted": existed || had_entry }))
+}
+
+/// Pause a download: the worker finishes its in-flight segment, then
+/// waits at the pause gate before the next one. The manifest flips to
+/// "paused" so the UI shows the state immediately. Idempotent.
+#[tauri::command]
+pub async fn dl_pause(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    state.downloads.paused.lock().await.insert(id.clone());
+    let dir = state.downloads.download_dir().await;
+    update_manifest_entry(&state.downloads, &dir, &id, |e| {
+        if e.status == "downloading" {
+            e.status = "paused".to_string();
+        }
+    })
+    .await;
+    Ok(json!({ "id": id, "paused": true }))
+}
+
+/// Resume a paused download: the worker wakes at the gate and
+/// continues from the same segment cursor — no segment is fetched
+/// twice and nothing restarts from zero. Idempotent. When no worker
+/// is live for the id (e.g. the app was restarted mid-download) there
+/// is nothing to wake: the row stays "paused" and `resumed` is false,
+/// so the UI can tell the user to queue the episode again instead of
+/// pretending it resumed.
+#[tauri::command]
+pub async fn dl_resume(state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    if !state.downloads.is_running(&id).await {
+        return Ok(json!({ "id": id, "paused": false, "resumed": false }));
+    }
+    state.downloads.paused.lock().await.remove(&id);
+    state.downloads.pause_notify.notify_waiters();
+    let dir = state.downloads.download_dir().await;
+    update_manifest_entry(&state.downloads, &dir, &id, |e| {
+        if e.status == "paused" {
+            e.status = "downloading".to_string();
+        }
+    })
+    .await;
+    Ok(json!({ "id": id, "paused": false, "resumed": true }))
 }
 
 /// Write UTF-8 `content` into `<downloadDir>/<subdir>/<filename>`,
@@ -720,6 +826,54 @@ async fn fetch_bytes(
         .map_err(|e| format!("read {url} failed: {e}"))
 }
 
+/// Fetch with retries: one slow or failed segment (the reqwest client
+/// times out at 30 s) used to fail the whole, potentially ~10-minute,
+/// download. Each attempt is a fresh request; 3 attempts with a short
+/// backoff, then the error propagates.
+async fn fetch_bytes_retry(
+    client: &reqwest::Client,
+    url: &str,
+    headers: &HashMap<String, String>,
+    attempts: usize,
+) -> Result<Vec<u8>, String> {
+    let mut last_err = String::new();
+    for attempt in 0..attempts {
+        match fetch_bytes(client, url, headers).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) => {
+                last_err = e;
+                if attempt + 1 < attempts {
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        500 * (attempt + 1) as u64,
+                    ))
+                    .await;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
+/// Pause gate: while `id` is in the paused set, wait until a resume
+/// (or delete) wakes us, re-checking every 500 ms so a missed
+/// notification can never wedge the worker. Returns immediately when
+/// not paused, and also when the download was cancelled (the caller
+/// checks `is_cancelled` next and stops).
+async fn wait_if_paused(state: &DownloadsState, id: &str) {
+    loop {
+        if !state.is_paused(id).await {
+            return;
+        }
+        if state.is_cancelled(id).await {
+            return;
+        }
+        tokio::select! {
+            () = state.pause_notify.notified() => {},
+            () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {},
+        }
+    }
+}
+
 /// Decode a fetched playlist body: base64-XOR wrapped (shiro et al.) or
 /// plaintext (mimi). Returns `None` when the body is not a playlist.
 fn decode_playlist_body(body: &[u8], key: &[u8]) -> Option<String> {
@@ -748,6 +902,7 @@ async fn run_download(
 ) {
     let state = app.state::<AppState>();
     let dir = state.downloads.download_dir().await;
+    state.downloads.running.lock().await.insert(id.clone());
     let result: Result<(String, u64), String> = run_download_inner(
         &state,
         &dir,
@@ -761,6 +916,10 @@ async fn run_download(
         subtitle_lang.as_deref(),
     )
     .await;
+    // The task is over: drop the running flag and any pause/cancel
+    // markers so a later re-download of the same id starts clean.
+    state.downloads.running.lock().await.remove(&id);
+    state.downloads.clear_markers(&id).await;
     match result {
         Ok((quality, downloaded)) => {
             let size = dir_size(&dir.join(&id));
@@ -770,6 +929,9 @@ async fn run_download(
                 e.quality = quality;
                 e.size_bytes = size;
                 e.downloaded_bytes = downloaded;
+                // All segments landed: the count is complete, and the
+                // total is the real on-disk size now, not the estimate.
+                e.downloaded_segments = e.total_segments;
             })
             .await;
         }
@@ -867,28 +1029,53 @@ async fn run_download_inner(
     }
 
     // 2. Master playlist (wrapped or plaintext).
-    let master_body = fetch_bytes(&state.api.client, &master_url, &headers).await?;
+    let master_body = fetch_bytes_retry(&state.api.client, &master_url, &headers, 3).await?;
     let master_text = decode_playlist_body(&master_body, &playlist_key)
         .ok_or_else(|| "master playlist could not be decoded".to_string())?;
 
     // 3. Requested-height variant (or the best one when no quality was
     // picked, or the master itself when it is already a media playlist).
     let variants = parse_master_variants(&master_text);
-    let (variant_url, variant_text, quality) =
+    let (variant_url, variant_text, quality, picked_bandwidth) =
         match pick_variant_for_height(&variants, quality_height) {
             Some(best) => {
                 let url = resolve_url(&master_url, &best.uri);
-                let body = fetch_bytes(&state.api.client, &url, &headers).await?;
+                let body = fetch_bytes_retry(&state.api.client, &url, &headers, 3).await?;
                 let text = decode_playlist_body(&body, &playlist_key)
                     .ok_or_else(|| "variant playlist could not be decoded".to_string())?;
-                (url, text, quality_label(Some(best)))
+                (url, text, quality_label(Some(best)), best.bandwidth)
             }
-            None => (master_url.clone(), master_text, "Auto".to_string()),
+            None => (master_url.clone(), master_text, "Auto".to_string(), 0),
         };
     let media = parse_variant_playlist(&variant_text);
     if media.segments.is_empty() {
         return Err("variant playlist has no segments".to_string());
     }
+    // The total was the bug: the manifest used to keep sizeBytes = 0
+    // until the very end, so the UI showed "0% (X / 0 B)" for the
+    // whole download. Record the segment count now, and seed the total
+    // from BANDWIDTH x duration when the bandwidth looks like bits/s
+    // (>= 100 kbps — some providers report kbps-like numbers, which
+    // must NOT be read as bps); the per-segment average below
+    // refines the estimate after every segment.
+    let total_segments = media.segments.len() as u32;
+    let total_duration: f64 = media
+        .segments
+        .iter()
+        .filter_map(|(d, _)| d.parse::<f64>().ok())
+        .sum();
+    let seed_bytes = if picked_bandwidth >= 100_000 && total_duration > 0.0 {
+        (picked_bandwidth as f64 / 8.0 * total_duration) as u64
+    } else {
+        0
+    };
+    update_manifest_entry(&state.downloads, dir, id, |e| {
+        e.total_segments = total_segments;
+        if seed_bytes > 0 {
+            e.size_bytes = seed_bytes;
+        }
+    })
+    .await;
 
     // 4. Write segments + key.bin into <downloadDir>/<id>/.
     let folder = dir.join(id);
@@ -898,7 +1085,7 @@ async fn run_download_inner(
     let mut downloaded: u64 = 0;
     if let Some(key_uri) = &media.key_uri {
         let key_url = resolve_url(&variant_url, key_uri);
-        let key_bytes = fetch_bytes(&state.api.client, &key_url, &headers).await?;
+        let key_bytes = fetch_bytes_retry(&state.api.client, &key_url, &headers, 3).await?;
         tokio::fs::write(folder.join("key.bin"), &key_bytes)
             .await
             .map_err(|e| format!("could not write key.bin: {e}"))?;
@@ -930,19 +1117,41 @@ async fn run_download_inner(
         }
     }
     let mut local_names: Vec<String> = Vec::with_capacity(media.segments.len());
+    // Segment bytes only (key.bin + subtitle are overhead, counted in
+    // `downloaded` but not in the per-segment average).
+    let mut seg_bytes: u64 = 0;
+    let overhead = downloaded;
     for (i, (_, uri)) in media.segments.iter().enumerate() {
+        // Pause gate (segment granularity): a paused download waits
+        // here and resumes with this same segment — nothing is
+        // re-fetched and the byte count never resets.
+        wait_if_paused(&state.downloads, id).await;
+        if state.downloads.is_cancelled(id).await {
+            return Err("download cancelled".to_string());
+        }
         let seg_url = resolve_url(&variant_url, uri);
-        let bytes = fetch_bytes(&state.api.client, &seg_url, &headers).await?;
+        let bytes = fetch_bytes_retry(&state.api.client, &seg_url, &headers, 3).await?;
+        if state.downloads.is_cancelled(id).await {
+            return Err("download cancelled".to_string());
+        }
         let name = safe_segment_name(&seg_url, i);
         tokio::fs::write(folder.join(&name), &bytes)
             .await
             .map_err(|e| format!("could not write {name}: {e}"))?;
+        seg_bytes += bytes.len() as u64;
         downloaded += bytes.len() as u64;
         local_names.push(name);
-        // Progress: update the manifest after each segment.
+        // Progress: update the manifest after each segment. The total
+        // is the running average segment size x segment count (+ the
+        // key/subtitle overhead), so the percentage is real after the
+        // first segment and converges as more segments land.
         let done = downloaded;
+        let done_segs = local_names.len() as u32;
+        let estimate = seg_bytes * u64::from(total_segments) / u64::from(done_segs) + overhead;
         update_manifest_entry(&state.downloads, dir, id, |e| {
             e.downloaded_bytes = done;
+            e.downloaded_segments = done_segs;
+            e.size_bytes = estimate;
         })
         .await;
     }
@@ -977,6 +1186,8 @@ mod tests {
             quality: String::new(),
             size_bytes: 0,
             downloaded_bytes: 0,
+            total_segments: 238,
+            downloaded_segments: 12,
             status: "downloading".to_string(),
             error: None,
             created_at: 1_764_000_000,
@@ -985,9 +1196,18 @@ mod tests {
         // Wire shape: camelCase keys the frontend reads.
         assert!(text.contains("\"anilistId\":123"));
         assert!(text.contains("\"downloadedBytes\":0"));
+        assert!(text.contains("\"totalSegments\":238"));
+        assert!(text.contains("\"downloadedSegments\":12"));
         assert!(text.contains("\"status\":\"downloading\""));
         let back: Vec<DownloadEntry> = serde_json::from_str(&text).unwrap();
         assert_eq!(back, vec![entry]);
+
+        // Old manifests (no segment fields) still load: the new fields
+        // default to 0.
+        let legacy = r#"[{"id":"123-1-sub","anilistId":123,"title":"Test Anime","cover":"","episode":1,"type_":"sub","provider":"shiro","quality":"","sizeBytes":0,"downloadedBytes":0,"status":"downloading","error":null,"createdAt":1764000000}]"#;
+        let back: Vec<DownloadEntry> = serde_json::from_str(legacy).unwrap();
+        assert_eq!(back[0].total_segments, 0);
+        assert_eq!(back[0].downloaded_segments, 0);
 
         // Status transitions: downloading -> done -> error.
         let mut e = back[0].clone();
