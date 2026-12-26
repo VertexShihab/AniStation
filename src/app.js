@@ -8,12 +8,12 @@ const invoke = window.__TAURI__.core.invoke;
 
 const $ = (id) => document.getElementById(id);
 const els = {};
-["splash","shell","brand","searchForm","searchToggle","searchClose","searchInput","suggestBox","offlineChip","appbarTitle",
- "titlebar","menuBtn","backBtn","fwdBtn","refreshBtn","tbAvatarBtn","tbAvatar",
+["splash","shell","themeBtn","main","searchForm","searchToggle","searchClose","searchInput","suggestBox","offlineChip","appbarTitle",
+ "titlebar","backBtn","fwdBtn","refreshBtn","tbAvatarBtn","tbAvatar",
  "sideSettingsBtn","sideBrand","sideCollapseBtn","myListBadge","bgArtImg","winMin","winMax","winClose",
  "playerPopup","playerPopupCard","sheetOverlay","sheetBox",
  "view-home","view-search","view-schedule","view-details","view-mylist","view-history",
- "view-downloads","view-you","view-sub",
+ "view-downloads","view-you","view-sub","view-watch",
  "homeGenres","homeLoading","homeError","homeFeed",
  "searchTitle","recentSearches","fltGenres","fltFormat","fltStatus","fltSeason","fltYear","fltSort","fltClear",
  "searchLoading","searchError","cardsSearch","prevPage","nextPage","pageInfo",
@@ -220,6 +220,7 @@ function applyAppearance() {
     || (mode === "system" && !window.matchMedia("(prefers-color-scheme: light)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.documentElement.dataset.accent = settings.accent || "jjk";
+  if (window.paintThemeBtn) paintThemeBtn();
 }
 /* Seanime port: AniFam blurred-poster backdrop art (whole window).
  * Set from the home hero / details cover; idle plum gradient shows
@@ -273,7 +274,7 @@ function confirmDialog(title, text, yesLabel) {
 
 /* ---------------- views / nav ---------------- */
 const VIEWS = ["view-home", "view-search", "view-schedule", "view-details", "view-mylist",
-  "view-history", "view-downloads", "view-you", "view-sub"];
+  "view-history", "view-downloads", "view-you", "view-sub", "view-watch"];
 let currentView = "view-home";
 function showView(name) {
   currentView = name;
@@ -299,8 +300,13 @@ document.querySelectorAll(".side-nav-btn").forEach((b) => {
        downloads: () => renderDownloads(), you: () => renderYou() })[b.dataset.nav]?.();
   };
 });
-els.brand.onclick = () => { if (window.Player) Player.stopIfPlaying(); loadHome(); };
-if (els.sideBrand) els.sideBrand.onclick = () => { if (window.Player) Player.stopIfPlaying(); loadHome(); };
+/* One brand only (AniFam top row port): the sidebar brand row is the
+ * single brand presence; a press that became a window drag must not
+ * also fire the home click (AniFam brand drag guard). */
+if (els.sideBrand) els.sideBrand.onclick = () => {
+  if (Date.now() - (window.__brandDragAt || 0) < 350) return;
+  if (window.Player) Player.stopIfPlaying(); loadHome();
+};
 /* ---------------- nav history (v0.3.0: titlebar Back, no refresh button) --- */
 const navStack = [];
 const fwdStack = []; // forward history (v0.3.1: titlebar Forward › button)
@@ -367,7 +373,6 @@ function toggleSidebarCollapsed() {
   store.set("as_sidebar_collapsed", !store.get("as_sidebar_collapsed", false));
   applySidebarCollapsed();
 }
-els.menuBtn.onclick = toggleSidebarCollapsed;
 if (els.sideCollapseBtn) els.sideCollapseBtn.onclick = toggleSidebarCollapsed;
 /* Avatar (v0.4.5): a signed-in account shows its real photo — the
  * URL captured from GET /users/me (profileImage) into
@@ -398,7 +403,34 @@ window.syncTbAvatar = function () {
   if (!wrap) return;
   const signedIn = settings.account && settings.account.type !== "guest";
   wrap.innerHTML = window.avatarHtml ? avatarHtml(signedIn ? (settings.profile?.avatar || "") : "") : "";
+  /* AniFam notch account button: signed-in state + honest title. */
+  if (els.tbAvatarBtn) {
+    els.tbAvatarBtn.classList.toggle("on", !!signedIn);
+    const name = settings.profile?.name || settings.account?.name || "";
+    els.tbAvatarBtn.title = signedIn ? (name ? `${name} — Account` : "Account") : "Account";
+    els.tbAvatarBtn.setAttribute("aria-label", els.tbAvatarBtn.title);
+  }
 };
+/* AniFam theme toggle (top row, flush top): sun in dark, moon in
+ * light; click flips the RESOLVED theme and persists it as an
+ * explicit dark/light appearance (Settings keeps system/dark/light). */
+window.paintThemeBtn = function () {
+  if (!els.themeBtn) return;
+  const dark = document.documentElement.dataset.theme !== "light";
+  els.themeBtn.innerHTML = dark ? ICO.sun : ICO.moon;
+  els.themeBtn.title = dark ? "Switch to light theme" : "Switch to dark theme";
+  els.themeBtn.setAttribute("aria-label", els.themeBtn.title);
+};
+if (els.themeBtn) els.themeBtn.onclick = () => {
+  const dark = document.documentElement.dataset.theme !== "light";
+  settings.appearance = dark ? "light" : "dark";
+  saveSettings();
+  applyAppearance();
+};
+/* AniFam scroll frost: top row lifts once content scrolls under it. */
+if (els.main) els.main.addEventListener("scroll", () => {
+  els.titlebar?.classList.toggle("lifted", els.main.scrollTop > 6);
+}, { passive: true });
 /* My List nav badge: live total count on the sidebar My List row. */
 window.renderMyListBadge = function () {
   const badge = els.myListBadge;
@@ -453,7 +485,12 @@ async function syncWinMax() {
   if (!w) return;
   // F11 fullscreen also shows the restore glyph: clicking it exits
   // fullscreen back to the saved size/position (see winMax below).
-  try { els.winMax.classList.toggle("maximized", winFsCtl.isOn() || await w.isMaximized()); } catch { /* no window api */ }
+  try {
+    const max = winFsCtl.isOn() || await w.isMaximized();
+    els.winMax.classList.toggle("maximized", max);
+    els.winMax.title = max ? "Restore" : "Maximise";
+    els.winMax.setAttribute("aria-label", els.winMax.title);
+  } catch { /* no window api */ }
 }
 /* F11 window fullscreen (v0.5.5): the NATIVE window layer, app-wide.
  * The player's F key is a separate DOM fullscreen layer on top and
@@ -547,16 +584,20 @@ syncWinMax();
  * data-tauri-drag-region on the header: the native attribute raced
  * the window buttons and the double-click toggle. */
 let barPress = null, barDragging = false;
-els.titlebar.addEventListener("pointerdown", (e) => {
+const barPressDown = (e) => {
   if (e.button !== 0) return;
   if (e.target.closest("button, input, textarea, a, select, [data-tauri-drag-region='false']")) return;
-  barPress = { x: e.clientX, y: e.clientY };
+  barPress = { x: e.clientX, y: e.clientY, brand: !!e.target.closest("#sideBrand") };
   barDragging = false;
-});
+};
+els.titlebar.addEventListener("pointerdown", barPressDown);
+/* AniFam: the sidebar brand row is a drag region too. */
+if (els.sideBrand) els.sideBrand.addEventListener("pointerdown", barPressDown);
 window.addEventListener("pointermove", async (e) => {
   if (!barPress || barDragging) return;
   if (Math.hypot(e.clientX - barPress.x, e.clientY - barPress.y) < 4) return;
   barDragging = true;
+  if (barPress.brand) window.__brandDragAt = Date.now();
   barPress = null;
   try { await currentWindow()?.startDragging(); } catch { /* no window api */ }
   barDragging = false;

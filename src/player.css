@@ -383,3 +383,21 @@ body.player-mode.player-top-hidden .player-popup { top: 0; }
 .switch input:checked + .sl { background: var(--accent); }
 .switch input:checked + .sl::before { transform: translateX(16px); }
 .spinner { border-top-color: #fff; }
+
+/* Watch slot (AniFam layout): one-line title over video, gradient
+   scrim behind top chrome; seekbar unchanged (Seanime, user order). */
+.wp-slot #playerWrap:not(:fullscreen) .p-top { padding: 12px 14px; }
+.wp-slot #playerWrap:not(:fullscreen) .p-top::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 72px;
+  background: linear-gradient(180deg, rgba(0,0,0,.52), transparent);
+  pointer-events: none; transition: opacity .25s;
+}
+.wp-slot #playerWrap.idle .p-top::before { opacity: 0; }
+.wp-slot #playerWrap .p-top > * { position: relative; }
+.wp-slot #playerWrap:not(:fullscreen) .p-title-block {
+  display: flex; align-items: baseline; gap: 6px; min-width: 0;
+}
+.wp-slot #playerWrap:not(:fullscreen) .p-title { font-size: 14px; }
+.wp-slot #playerWrap:not(:fullscreen) .p-sub { font-size: 13px; font-weight: 500; color: rgba(255,255,255,.78); margin-top: 0; }
+.wp-slot #playerWrap:not(:fullscreen) .p-sub::before { content: "· "; }
+.wp-slot #playerWrap .p-bottom { padding: 12px 16px 14px; }

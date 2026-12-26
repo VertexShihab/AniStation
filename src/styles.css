@@ -1647,3 +1647,315 @@ html[data-theme="light"] .pill-f { background: var(--text-strong); color: #fff; 
 .upd-fill { height: 100%; width: 0%; background: var(--accent); border-radius: inherit; transition: width .2s var(--ease-out, ease); }
 .upd-status { text-align: center; color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
 .upd-error { text-align: center; color: var(--danger); font-size: 13px; line-height: 1.5; margin: 4px 0 10px; }
+
+/* ================================================================
+   AniFam top row + watch page port (2026-12-26, user order).
+   Measured from anifam-tauri renderer code — see
+   ANIFAM-TITLEBAR-SEKBAR.md. The separate titlebar band is GONE:
+   one brand (sidebar), integrated transparent top row over the
+   backdrop inside #main, notch cluster top-right. Watch layout:
+   player card + title/pills/episodes left, rail right.
+   ================================================================ */
+#main { position: relative; }
+#titlebar {
+  position: sticky; top: 0; z-index: 40;
+  height: 56px; min-height: 56px; max-height: 56px; flex-basis: auto;
+  margin: 0 -32px; padding: 0 154px 0 16px;
+  display: flex; align-items: center; gap: 10px;
+  background: transparent; border-bottom: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  user-select: none;
+}
+#titlebar::before {
+  content: ""; position: absolute; inset: 0 0 -20px; z-index: -1;
+  background: var(--body-veil);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-mask-image: linear-gradient(180deg, #000 56px, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 56px, transparent 100%);
+  opacity: 0; transition: opacity 240ms ease-out; pointer-events: none;
+}
+#titlebar.lifted::before { opacity: 1; }
+.tb-player-brand { display: none; align-items: center; gap: 10px; }
+.tb-player-brand .logo-img { width: 30px; height: 30px; border-radius: 8px; }
+.tb-player-brand .brand-word { font-size: 16px; font-weight: 700; letter-spacing: -.4px; color: var(--text-strong); }
+.nav-arrows { display: flex; align-items: center; gap: 2px; }
+#titlebar .tb-btn {
+  width: 34px; height: 34px; flex: none; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: none; cursor: pointer;
+  border-radius: 50%; color: var(--muted);
+  transition: background-color .15s, color .15s, transform .12s;
+}
+html[data-theme="light"] #titlebar .tb-btn { border-radius: 9px; }
+#titlebar .tb-btn:hover { background: rgba(255,255,255,.08); color: var(--text-strong); }
+html[data-theme="light"] #titlebar .tb-btn:hover { background: rgba(0,0,0,.10); }
+#titlebar .tb-btn:active { transform: scale(.9); }
+html[data-theme="light"] #titlebar .tb-btn:active { transform: scale(.94); }
+#titlebar .tb-btn.disabled { opacity: .35; pointer-events: none; }
+#titlebar .tb-btn svg { width: 18px; height: 18px; }
+#titlebar .tb-btn span { display: flex; }
+.tb-spacer { flex: 1; }
+#offlineChip { font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* Search: AniFam collapsed icon -> 300x42 pill */
+#titlebar .tb-search { margin-left: 8px; width: 34px; height: 34px; }
+#titlebar .tb-search.open {
+  width: 300px; max-width: 34vw; height: 42px; border-radius: 21px;
+  background: rgba(255,255,255,.09); border: 1px solid transparent;
+}
+html[data-theme="light"] #titlebar .tb-search.open { background: rgba(0,0,0,.09); }
+#titlebar .tb-search.open:focus-within { background: rgba(255,255,255,.14); border-color: transparent; }
+html[data-theme="light"] #titlebar .tb-search.open:focus-within { background: rgba(0,0,0,.14); }
+#titlebar #searchInput { font-size: 15px; background: transparent; border: none; }
+#titlebar .suggest { top: 48px; }
+/* Theme toggle: AniFam 30x30 flush top */
+#themeBtn {
+  width: 30px !important; height: 30px !important; align-self: flex-start;
+  border-radius: 8px !important; transition-duration: 65ms;
+}
+#themeBtn svg { width: 16px; height: 16px; }
+/* Notch cluster: AniFam 142x32, radius 0 0 0 14px, concave flare */
+.top-right-cluster {
+  position: fixed; top: 0; right: 0; z-index: 60;
+  width: 142px; height: 32px; padding: 3px 3px 0 8px;
+  display: flex; align-items: flex-start; gap: 2px;
+  border-radius: 0 0 0 14px; background: rgba(0,0,0,.42);
+}
+html[data-theme="light"] .top-right-cluster { background: rgba(0,0,0,.12); }
+.top-right-cluster::before {
+  content: ""; position: absolute; left: -8px; top: 0; width: 8px; height: 8px;
+  background: radial-gradient(circle at 0 100%, transparent 8px, rgba(0,0,0,.42) 8.5px);
+  pointer-events: none;
+}
+html[data-theme="light"] .top-right-cluster::before {
+  background: radial-gradient(circle at 0 100%, transparent 8px, rgba(0,0,0,.12) 8.5px);
+}
+.top-right-cluster .account {
+  width: 30px; height: 24px; flex: none; padding: 0; border: none; cursor: pointer;
+  border-radius: 7px; background: transparent;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.top-right-cluster .account:hover { background: rgba(255,255,255,.10); }
+html[data-theme="light"] .top-right-cluster .account:hover { background: rgba(0,0,0,.08); }
+.top-right-cluster .account:active { background: rgba(255,255,255,.16); }
+#tbAvatar { display: flex; align-items: center; justify-content: center; }
+#tbAvatar .avatar-img, #tbAvatar img {
+  width: 22px; height: 22px; border-radius: 50%; object-fit: cover; display: block;
+}
+#tbAvatar .avatar-guest { display: flex; color: var(--muted); }
+#tbAvatar .avatar-guest svg { width: 16px; height: 16px; }
+.cluster-sep { width: 7px; height: 24px; flex: none; position: relative; }
+.cluster-sep::after {
+  content: ""; position: absolute; left: 3px; top: 5px; width: 1px; height: 14px;
+  background: rgba(255,255,255,.18);
+}
+html[data-theme="light"] .cluster-sep::after { background: rgba(0,0,0,.18); }
+.tb-win { display: flex; gap: 2px; }
+.tb-win .win-btn {
+  width: 30px; height: 24px; flex: none; padding: 0; border: none; cursor: pointer;
+  border-radius: 7px; background: transparent; color: var(--muted); position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.tb-win .win-btn::before { content: ""; position: absolute; inset: -3px 0 -5px; }
+.tb-win .win-close::before { right: -3px; }
+.tb-win .win-btn:hover { background: rgba(255,255,255,.10); color: var(--text-strong); }
+html[data-theme="light"] .tb-win .win-btn:hover { background: rgba(0,0,0,.08); }
+.tb-win .win-btn:active { background: rgba(255,255,255,.16); }
+#winClose:hover { background: #e81123; color: #fff; }
+#winClose:active { background: #b80f1d; color: #fff; }
+.tb-win .g-restore { display: none; }
+.tb-win .win-btn.maximized .g-max { display: none; }
+.tb-win .win-btn.maximized .g-restore { display: block; }
+/* Popup-fallback player mode: trimmed row, player brand + notch */
+body.player-mode #titlebar { height: 48px; min-height: 48px; max-height: 48px; background: rgba(0,0,0,.9); }
+body.player-mode .nav-arrows, body.player-mode .tb-search,
+body.player-mode #themeBtn, body.player-mode #offlineChip,
+body.player-mode .top-right-cluster .account,
+body.player-mode .cluster-sep { display: none; }
+body.player-top-hidden #titlebar { display: none; }
+
+/* ---------------- watch page (AniFam styles-watch.css) ---------------- */
+#view-watch { padding-top: 4px; }
+.wp { display: flex; gap: 28px; align-items: flex-start; padding: 16px 0 36px; }
+.wp-main { flex: 1; min-width: 0; }
+.wp-side {
+  width: 392px; flex: none; position: sticky; top: 72px;
+  max-height: calc(100vh - 96px); overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior-x: contain; overscroll-behavior-y: auto; scrollbar-width: none;
+}
+.wp-side::-webkit-scrollbar { display: none; }
+@media (max-width: 1240px) {
+  .wp { flex-direction: column; }
+  .wp-main, .wp-side { width: 100%; }
+  .wp-side { position: static; max-height: none; overflow: visible; }
+}
+.wp-slot { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; background: #000; }
+.wp-slot #playerWrap {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-height: none;
+  aspect-ratio: auto; border-radius: 14px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 24px 56px -24px rgba(0,0,0,.62);
+}
+html[data-theme="light"] .wp-slot #playerWrap {
+  border-color: var(--line); box-shadow: 0 20px 44px -28px rgba(30,35,60,.45);
+}
+.wp-slot #playerWrap:fullscreen { border: 0; border-radius: 0; box-shadow: none; }
+.wp-mini-placeholder {
+  position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+  display: grid; place-items: center; background: var(--paper2); border: 1px solid var(--line);
+}
+.wp-mini-placeholder.hidden { display: none; }
+.wp-mini-poster {
+  position: absolute; inset: -40px; background-size: cover; background-position: center 30%;
+  filter: blur(28px) brightness(.5) saturate(1.2); transform: scale(1.08);
+}
+.wp-mini-copy {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  gap: 6px; text-align: center; color: #fff; padding: 24px;
+}
+.wp-mini-copy strong { font-size: 17px; font-weight: 750; text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+.wp-mini-copy span { font-size: 13px; color: rgba(255,255,255,.78); margin-bottom: 8px; }
+.wp-title {
+  font-size: 22px; font-weight: 800; letter-spacing: -.2px; line-height: 1.25;
+  margin: 20px 0 6px; color: var(--text-strong);
+}
+.wp-meta { font-size: 13px; color: var(--muted); }
+.wp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 0; }
+.wp-pill {
+  display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px;
+  border-radius: 999px; border: 1px solid rgba(255,255,255,.10);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  background: rgba(255,255,255,.10); color: var(--text);
+  transition: background-color .15s, border-color .15s;
+}
+.wp-pill:hover { background: rgba(255,255,255,.16); }
+.wp-pill.on { background: var(--pill); color: var(--pill-text); border-color: transparent; }
+html[data-theme="light"] .wp-pill { background: var(--subtle2); border-color: var(--line); }
+html[data-theme="light"] .wp-pill:hover { background: var(--paper2); }
+.wp-pill-ico { display: inline-flex; }
+.wp-pill-ico svg { width: 15px; height: 15px; }
+.wp-panel { border-radius: 14px; border: 1px solid var(--line); padding: 16px; }
+html:not([data-theme="light"]) .wp-panel {
+  border-color: rgba(255,255,255,.15);
+  background:
+    radial-gradient(130% 90% at 18% 0%, var(--accent-soft), transparent 62%),
+    linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.055));
+  backdrop-filter: blur(28px) saturate(1.35);
+  -webkit-backdrop-filter: blur(28px) saturate(1.35);
+  box-shadow: 0 20px 44px -28px rgba(0,0,0,.66), inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="light"] .wp-panel {
+  background: rgba(255,255,255,.62);
+  backdrop-filter: blur(24px) saturate(1.25);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
+  box-shadow: 0 18px 40px -30px rgba(30,35,60,.45);
+}
+.wp-episodes-host { margin-top: 20px; }
+.wp-ep-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.wp-ep-head h2 { margin: 0; font-size: 16px; font-weight: 750; color: var(--text-strong); }
+.wp-ep-count { font-size: 13px; color: var(--muted); }
+.wp-ep-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.wp-ep-search {
+  display: inline-flex; align-items: center; gap: 8px; width: 196px; height: 38px;
+  padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.08); color: var(--muted);
+}
+html[data-theme="light"] .wp-ep-search { background: var(--subtle); }
+.wp-ep-search svg { width: 15px; height: 15px; flex: none; }
+.wp-ep-search input {
+  flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+  color: var(--text); font: inherit; font-size: 13.5px; padding: 0;
+}
+.wp-icon-btn, .wp-range-btn {
+  height: 38px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: rgba(255,255,255,.08);
+  color: var(--text); font: inherit; font-size: 13px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+html[data-theme="light"] .wp-icon-btn, html[data-theme="light"] .wp-range-btn { background: var(--subtle); }
+.wp-icon-btn svg { width: 16px; height: 16px; }
+.wp-icon-btn.on { background: var(--pill); color: var(--pill-text); }
+.wp-range-btn svg { width: 14px; height: 14px; }
+.wp-range-wrap { position: relative; }
+.wp-range-menu {
+  position: absolute; right: 0; top: 44px; z-index: 30; min-width: 110px;
+  display: flex; flex-direction: column; padding: 6px; border-radius: 12px;
+  background: var(--glass-fill-strong); border: 1px solid var(--line);
+  backdrop-filter: blur(24px) saturate(1.3);
+  box-shadow: 0 18px 40px -18px rgba(0,0,0,.6);
+}
+.wp-range-menu.hidden { display: none; }
+.wp-range-menu button {
+  padding: 8px 10px; border: none; border-radius: 8px; background: transparent;
+  color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.wp-range-menu button:hover { background: var(--subtle2); }
+.wp-range-menu button.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
+.wp-eps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+@media (max-width: 900px) { .wp-eps { grid-template-columns: 1fr; } }
+.wp-ep {
+  position: relative; display: flex; align-items: center; gap: 11px;
+  min-height: 58px; padding: 9px 10px; border-radius: 14px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.10); background: rgba(255,255,255,.065);
+  content-visibility: auto; contain-intrinsic-size: auto 58px;
+}
+html[data-theme="light"] .wp-ep { background: rgba(255,255,255,.55); border-color: var(--line); }
+.wp-ep:hover, .wp-ep:focus-visible { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.16); }
+html[data-theme="light"] .wp-ep:hover { background: #fff; }
+.wp-ep.current { border-color: var(--accent-hover); background: var(--accent-soft); }
+.wp-ep-thumb { width: 44px; height: 44px; flex: none; border-radius: 8px; overflow: hidden; background: var(--paper2); }
+.wp-ep-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wp-ep-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.wp-ep-title { font-size: 14.5px; font-weight: 700; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-ep.current .wp-ep-title { color: var(--accent-text); }
+.wp-ep-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+.wp-ep .eb {
+  font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 2px 6px;
+  border-radius: 4px; background: var(--subtle2); color: var(--muted);
+}
+.wp-ep .eb.now { background: var(--accent); color: var(--accent-on); }
+.wp-ep-kebab {
+  width: 28px; height: 28px; flex: none; border: none; border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.wp-ep-kebab:hover { background: var(--subtle2); color: var(--text); }
+.wp-ep-kebab svg { width: 16px; height: 16px; }
+.wp-ep-play {
+  width: 38px; height: 38px; flex: none; border-radius: 50%;
+  border: 1px solid var(--line); color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.wp-ep-play svg { width: 15px; height: 15px; margin-left: 2px; }
+.wp-ep.current .wp-ep-play { background: var(--accent); border-color: transparent; color: var(--accent-on); }
+.wp-ep:hover .wp-ep-play { border-color: var(--text); color: var(--text); }
+.wp-chips { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+.wp-chip {
+  padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,.09);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  background: rgba(255,255,255,.09); color: var(--text);
+}
+html[data-theme="light"] .wp-chip { background: var(--subtle2); border-color: transparent; }
+.wp-chip.on { background: #f2f0f5; color: #141118; border-color: transparent; }
+html[data-theme="light"] .wp-chip.on { background: var(--accent-soft); border-color: var(--accent-hover); color: var(--text-strong); }
+.wp-rec {
+  content-visibility: auto; contain-intrinsic-size: auto 110px;
+  display: flex; gap: 14px; align-items: flex-start; width: 100%;
+  margin: 0 0 16px; padding: 0; border: 0; background: none;
+  font: inherit; text-align: left; cursor: pointer; border-radius: 8px;
+}
+.wp-rec:last-child { margin-bottom: 0; }
+.wp-rec-thumb {
+  width: 168px; height: 94px; flex: none; border-radius: 8px; overflow: hidden;
+  background: var(--paper2); display: block; border: 1px solid rgba(255,255,255,.10);
+}
+html[data-theme="light"] .wp-rec-thumb { border-color: var(--line); }
+.wp-rec-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 260ms var(--ease-out); }
+.wp-rec:hover .wp-rec-thumb img { transform: scale(1.04); }
+.wp-rec-body { flex: 1; min-width: 0; display: block; padding-top: 2px; }
+.wp-rec-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 14.5px; font-weight: 600; line-height: 1.35; color: var(--text-strong); margin-bottom: 5px;
+}
+.wp-rec-meta { display: block; font-size: 12px; line-height: 1.45; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .wp-rec-thumb img { transition: none; } }

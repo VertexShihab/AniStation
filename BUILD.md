@@ -32,8 +32,10 @@ from the APK analysis and the verified live API map in `../anistation/`
 
 | v0.5.6 | 2026-12-26 | Device-verification fix for APK v3.5.2: challenge fetch, P-256 device registration, signed API requests (session token, clock offset, re-register on 401/expiry, startup warm-up) — Google sign-in and content API restored after the upstream gate |
 
+| v0.5.7 | 2026-12-26 | AniFam-style integrated top bar ported from AniFam code: separate titlebar band removed (no double brand), back/forward/refresh/search top-left, theme toggle + profile pic/GIF + minimize/maximize/close in the top-right notch, drag + double-click maximize; AniFam watch page layout: player card, title/meta, My List/Download/Details pills, episodes panel with NOW PLAYING, All/Related/More like this rail; seekbar unchanged |
+
 Releases live at
-https://github.com/VertexShihab/AniStation/releases — v0.5.6 is
+https://github.com/VertexShihab/AniStation/releases — v0.5.7 is
 the latest release.
 Full per-version detail is in git history, not here.
 

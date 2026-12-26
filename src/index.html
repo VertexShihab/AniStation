@@ -15,42 +15,8 @@
      (window.setBackdropArt) from hero/details covers. -->
 <div id="bgArt" aria-hidden="true"><img id="bgArtImg" alt=""></div>
 <div id="bgScrim" aria-hidden="true"></div>
-<!-- Frameless window (v0.3.0): the app draws its own titlebar.
-     ytm-rs rebuild: 64px bar copied from the real ytm-rs app —
-     hamburger, AniStation logo / wordmark, back / forward / refresh,
-     search pill, avatar, window controls flush in the bar at the
-     top right (no notch — straight edge, bar wash underneath).
-     The v0.4.4 left-brand layout is SUPERSEDED by this rebuild.
-     Drag (v0.4.2, JS-only like the auth screen): the pointerdown
-     handler in app.js calls startDragging(). There is deliberately
-     NO data-tauri-drag-region on this header — the native attribute
-     raced the window buttons (a mousedown on maximize/restore also
-     started a native drag, which un-maximized the window before the
-     click's toggleMaximize ran) and the double-click toggle. The
-     interactive children keep data-tauri-drag-region="false" so the
-     exclusion still holds if the attribute ever comes back. -->
-<header id="titlebar">
-  <button id="menuBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Menu"><svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="0" y1="1" x2="16" y2="1"/><line x1="0" y1="6" x2="16" y2="6"/><line x1="0" y1="11" x2="16" y2="11"/></svg></button>
-  <div class="tb-brand" id="brand" data-tauri-drag-region="false"><img class="logo-img" src="assets/icon.png" alt=""><span class="logo-word">AniStation</span></div>
-  <button id="backBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Back"><span data-ico="chevronLeft"></span></button>
-  <button id="fwdBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Forward"><span data-ico="chevronRight"></span></button>
-  <button id="refreshBtn" class="tb-btn" data-tauri-drag-region="false" aria-label="Refresh"><span data-ico="refresh"></span></button>
-  <div class="tb-search side-search" id="searchForm">
-    <button id="searchToggle" class="tb-btn search-toggle" data-tauri-drag-region="false" type="button" aria-label="Search"><span data-ico="search"></span></button>
-    <input id="searchInput" type="text" placeholder="Search anime..." autocomplete="off" aria-label="Search anime" data-tauri-drag-region="false">
-    <button id="searchClose" class="search-close" data-tauri-drag-region="false" type="button" aria-label="Close search"><span data-ico="x"></span></button>
-    <div id="suggestBox" class="suggest hidden" data-tauri-drag-region="false"></div>
-  </div>
-  <div class="tb-spacer"></div>
-  <div class="tb-right">
-    <button id="tbAvatarBtn" class="tb-avatar" data-tauri-drag-region="false" aria-label="Your profile"><span id="tbAvatar"></span></button>
-    <div class="tb-win">
-      <button id="winMin" class="win-btn" data-tauri-drag-region="false" aria-label="Minimize"></button>
-      <button id="winMax" class="win-btn" data-tauri-drag-region="false" aria-label="Maximize"></button>
-      <button id="winClose" class="win-btn win-close" data-tauri-drag-region="false" aria-label="Close"></button>
-    </div>
-  </div>
-</header>
+<!-- AniFam integrated top row lives inside #main (below): no separate
+     titlebar band, one brand presence (sidebar). -->
 
 <!-- Splash: black screen, real APK icon while the app boots -->
 <div id="splash"><img class="splash-logo" src="assets/icon.png" alt=""><div class="splash-name">AniStation</div></div>
@@ -74,15 +40,43 @@
     <div class="side-foot">
       <button class="side-nav-btn side-collapse" id="sideCollapseBtn"><span class="nav-ico" data-ico="panelLeft"></span><span class="nav-lbl">Collapse</span></button>
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation v0.5.5</div>
+      <div class="side-version">AniStation v0.5.7</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
 
   <main id="main">
-    <header id="appbar">
+    <!-- AniFam integrated top row (ported from anifam-tauri renderer
+         index.html:63-93 + styles-glass.css): transparent 56px row over
+         the backdrop inside the main column, NO separate band, NO second
+         brand. Left: back/forward/refresh/search. Right: theme toggle +
+         notch cluster (profile pic/gif, separator, min/max/close).
+         Drag is JS pointer-move (app.js), like before. -->
+    <header id="titlebar">
+      <div class="nav-arrows">
+        <button id="backBtn" class="tb-btn icon-btn" type="button" title="Back" aria-label="Back"><span data-ico="chevronLeft"></span></button>
+        <button id="fwdBtn" class="tb-btn icon-btn" type="button" title="Forward" aria-label="Forward"><span data-ico="chevronRight"></span></button>
+        <button id="refreshBtn" class="tb-btn icon-btn" type="button" title="Reload (Ctrl+R)" aria-label="Reload"><span data-ico="refresh"></span></button>
+      </div>
+      <div class="tb-search side-search" id="searchForm">
+        <button id="searchToggle" class="tb-btn icon-btn search-toggle" type="button" title="Search (Ctrl+K)" aria-label="Search"><span data-ico="search"></span></button>
+        <input id="searchInput" type="text" placeholder="Search anime..." autocomplete="off" aria-label="Search anime">
+        <button id="searchClose" class="search-close" type="button" title="Close search (Esc)" aria-label="Close search"><span data-ico="x"></span></button>
+        <div id="suggestBox" class="suggest hidden"></div>
+      </div>
+      <div class="tb-spacer"></div>
       <span id="offlineChip" class="offline-chip hidden">Offline — showing saved data</span>
-      <span id="appbarTitle"></span>
+      <span id="appbarTitle" hidden></span>
+      <button id="themeBtn" class="tb-btn icon-btn" type="button" title="Switch theme" aria-label="Switch theme"></button>
+      <div class="top-right-cluster" role="group" aria-label="Account and window controls">
+        <button id="tbAvatarBtn" class="account" type="button" title="Account" aria-label="Your profile"><span id="tbAvatar"></span></button>
+        <span class="cluster-sep" aria-hidden="true"></span>
+        <div class="tb-win win-controls" role="group" aria-label="Window controls">
+          <button id="winMin" class="win-btn" type="button" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+          <button id="winMax" class="win-btn" type="button" title="Maximise" aria-label="Maximise"><svg class="g-max" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2"/></svg><svg class="g-restore" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="1" y="3" width="8" height="8" rx="1.5"/><path d="M5 1h6M11 1v6"/></svg></button>
+          <button id="winClose" class="win-btn win-close close" type="button" title="Close" aria-label="Close"><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M1 1l10 10M11 1L1 11"/></svg></button>
+        </div>
+      </div>
     </header>
 
     <!-- HOME -->
@@ -180,6 +174,33 @@
           <div class="sec" id="secChars"><h3>Characters</h3><div class="cards" id="cardsChars"></div></div>
           <div class="sec"><div id="dLinks" class="links"></div></div>
         </div>
+      </div>
+    </section>
+
+    <!-- WATCH (AniFam watch-page layout port, 2026-12-26): player card
+         left, title/meta/pills + episodes panel below, All / Related /
+         More like this rail right. Player wrap moves into #watchSlot. -->
+    <section id="view-watch" class="view hidden">
+      <div class="wp">
+        <div class="wp-main">
+          <div class="wp-slot" id="watchSlot">
+            <div class="wp-mini-placeholder hidden" id="wpMiniPh">
+              <div class="wp-mini-poster" id="wpMiniPoster"></div>
+              <div class="wp-mini-copy"><strong>Playing in the mini player</strong>
+              <span>The episode keeps playing in the corner card.</span>
+              <button class="wp-pill on" id="wpMiniBack" type="button">Back to player</button></div>
+            </div>
+          </div>
+          <h1 class="wp-title" id="wpTitle"></h1>
+          <div class="wp-meta" id="wpMeta"></div>
+          <div class="wp-actions">
+            <button class="wp-pill" id="wpMyList" type="button"></button>
+            <button class="wp-pill" id="wpDownload" type="button"></button>
+            <button class="wp-pill" id="wpDetails" type="button"></button>
+          </div>
+          <div class="wp-episodes-host" id="wpEpisodes"></div>
+        </div>
+        <aside class="wp-side" aria-label="Recommended"><div id="wpRecs"></div></aside>
       </div>
     </section>
 
@@ -351,6 +372,7 @@
 <script src="episodeRanges.js"></script>
 <script src="episodeSort.js"></script>
 <script src="details.js"></script>
+<script src="watch.js"></script>
 <script src="library.js"></script>
 <script src="watchStats.js"></script>
 <script src="settings.js"></script>

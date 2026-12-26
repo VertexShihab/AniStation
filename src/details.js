@@ -751,6 +751,17 @@
 
   window.Details = {
     playEpisode,
+    /* Watch page (AniFam layout port): same data + actions the
+     * details page uses, no second source of truth. */
+    openListChooser,
+    updateMyListBtn,
+    playEpisodeAs(ep, type) {
+      if (type && epCounts()[type] >= ep) currentType = type;
+      playEpisode(ep);
+    },
+    get state() {
+      return { details: currentDetails, type: currentType, ep: currentEp, counts: epCounts() };
+    },
     showDetails,
     /* v0.5.5: series-end navigation fetches the next series' details
      * itself (preflight) and hands them here so the details page

@@ -97,7 +97,7 @@
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.5.5", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.5.7", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -538,7 +538,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation v0.5.5 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.5 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.5.7 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.7 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();

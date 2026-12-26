@@ -4,7 +4,7 @@ Unofficial Windows / Linux desktop app for AniStation — a Tauri v2 (Rust)
 port of the AniStation Android app (v3.5.2). Browse, search and watch anime
 with sub/dub streams, offline downloads and a local account or Google sign-in.
 
-Latest: **v0.5.6** — device-verification fix: Google sign-in and the content API work again (APK v3.5.2 challenge + signed requests, session auto-renew). v0.5.5 — new UI (AniFam glass sidebar, Seanime-style design,
+Latest: **v0.5.7** — AniFam-style integrated top bar (double titlebar removed, profile + window controls in the notch) and AniFam watch page layout (player card, episodes panel, related rail); seekbar unchanged. v0.5.6 — device-verification fix: Google sign-in and the content API work again (APK v3.5.2 challenge + signed requests, session auto-renew). v0.5.5 — new UI (AniFam glass sidebar, Seanime-style design,
 light + dark themes, accent colour presets), AniFam in-app update system
 (resume download, SHA-256 verify, installer launch), RVX aspect modes
 (Fit default no-cut, Stretch, Crop labelled, presets; aspect button/A key

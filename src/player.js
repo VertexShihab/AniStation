@@ -253,15 +253,30 @@
       ? `Episode ${ctx.episode} · Downloaded`
       : `Episode ${ctx.episode} · ${ctx.type === "sub" ? "Subtitled" : "Dubbed"}${currentProvider ? " · " + currentProvider : ""}`;
   }
+  /* Watch page (AniFam layout port, 2026-12-26): Watch lands on the
+   * watch layout — player card in #watchSlot, title/pills/episodes
+   * below, recommendations rail right — instead of the full-window
+   * popup. The popup remains only as a fallback if watch.js failed
+   * to load. isPopupOpen() keeps its old meaning for every caller
+   * (Back closes, F fullscreen, aspect): playback surface open. */
+  let watchOpen = false;
   function openPopup() {
-    els.playerPopupCard.appendChild(wrap);
-    els.playerPopup.classList.remove("hidden");
-    syncPlayerTitlebar(); // v0.4.5: minimal main titlebar while playing
+    if (window.WatchPage && ctx) {
+      watchOpen = true;
+      els.playerPopup.classList.add("hidden");
+      WatchPage.show(ctx);
+      document.getElementById("watchSlot")?.appendChild(wrap);
+    } else {
+      watchOpen = false;
+      els.playerPopupCard.appendChild(wrap);
+      els.playerPopup.classList.remove("hidden");
+    }
+    syncPlayerTitlebar();
     applyAspect();
     if (window.updateBackBtn) updateBackBtn();
   }
   function isPopupOpen() {
-    return !els.playerPopup.classList.contains("hidden");
+    return watchOpen || !els.playerPopup.classList.contains("hidden");
   }
   /* Minimal main titlebar in player mode (v0.4.5): while the popup
    * player is open the app titlebar stays visible but trimmed to
@@ -273,7 +288,10 @@
    * of truth, and the mini player (popup hidden) restores the full
    * bar. Called after every popup / mini transition. */
   function syncPlayerTitlebar() {
-    document.body.classList.toggle("player-mode", isPopupOpen());
+    /* player-mode (trimmed titlebar) is popup-fallback only: the
+     * watch page keeps the full AniFam top row. */
+    document.body.classList.toggle("player-mode",
+      !els.playerPopup.classList.contains("hidden"));
     syncTopBars(); // popup open/close/mini re-derives the top-bar hide
   }
   /* v0.5.3: after the player closes, the details episode list
@@ -294,6 +312,8 @@
   function closePopup() {
     const played = ctx;
     stop();
+    watchOpen = false;
+    if (window.WatchPage) WatchPage.hide();
     els.playerPopup.classList.add("hidden");
     els.playerSlot.appendChild(wrap);
     if (window.updateBackBtn) updateBackBtn();
@@ -404,6 +424,8 @@
     clearTimeout(idleTimer);
     wrap.classList.remove("idle");
     if (miniMode) exitMini();
+    watchOpen = false;
+    if (window.WatchPage) WatchPage.hide();
     els.playerPopup.classList.add("hidden");
     syncPlayerTitlebar(); // v0.4.5: full titlebar returns
   }
@@ -1628,14 +1650,22 @@
     els.miniSlot.appendChild(wrap);
     els.miniPlayer.classList.remove("hidden");
     els.playerPopup.classList.add("hidden");
-    if (window.Details) Details.showDetails();
+    /* AniFam: the watch slot shows the mini placeholder; the watch
+     * page stays (browsing away keeps the corner card playing). */
+    if (watchOpen && window.WatchPage) WatchPage.setMini(true);
+    else if (window.Details) Details.showDetails();
     wake(true);
     syncPlayerTitlebar(); // v0.4.5: popup hidden → full titlebar returns
   }
   function exitMini() {
     miniMode = false;
     els.miniPlayer.classList.add("hidden");
-    if (ctx) { // back to the popup, not the details slot
+    if (ctx && watchOpen && window.WatchPage) { // back to the watch slot
+      WatchPage.setMini(false);
+      WatchPage.show(ctx);
+      document.getElementById("watchSlot")?.appendChild(wrap);
+      applyAspect();
+    } else if (ctx) { // back to the popup, not the details slot
       els.playerPopupCard.appendChild(wrap);
       els.playerPopup.classList.remove("hidden");
       applyAspect();
@@ -2138,7 +2168,7 @@
   window.Player = {
     open, stop, prefetch, cycleAspect, toggleSubDub, toggleFullscreen,
     isFullscreen: () => fsOn,
-    openPopup, closePopup, isPopupOpen,
+    openPopup, closePopup, isPopupOpen, exitMini, enterMini,
     stopIfPlaying() {
       // Mini-player keeps playing while browsing — only stop popup playback.
       if (ctx && !miniMode) stop();
