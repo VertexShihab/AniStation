@@ -26,8 +26,9 @@
 //!    datacenter/proxy IPs), while the Rust client loads them fine.
 
 use base64::{engine::general_purpose::STANDARD as B64_STD, Engine as _};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
@@ -74,18 +75,113 @@ pub struct ProxyState {
     /// Download dir for offline serving (`GET /dl/<id>/<file>`). Set at
     /// startup in `main.rs` and updated by `set_download_dir`.
     pub download_dir: Mutex<Option<std::path::PathBuf>>,
+    /// Buffering round: prefetched next segments (upstream URL ->
+    /// bytes), the in-flight prefetch set (dedupe), and the segment
+    /// order of recently served variant playlists (upstream playlist
+    /// URL -> ordered segment URLs) so the proxy knows what "next"
+    /// means. See `spawn_prefetch`.
+    pub seg_cache: Mutex<SegCache>,
+    pub seg_inflight: Mutex<HashSet<String>>,
+    pub playlists: Mutex<VecDeque<(String, Vec<String>)>>,
+}
+
+/// Bounded cache of prefetched segments. Caps keep the waste from a
+/// seek/abandon small: at most 6 segments / 48 MiB, entries expire
+/// after 180 s (a paused player must not serve stale bytes forever).
+pub struct SegCache {
+    entries: HashMap<String, (Vec<u8>, Instant)>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+pub const SEG_CACHE_MAX_ENTRIES: usize = 6;
+pub const SEG_CACHE_MAX_BYTES: usize = 48 * 1024 * 1024;
+pub const SEG_CACHE_TTL: Duration = Duration::from_secs(180);
+pub const PREFETCH_AHEAD: usize = 2;
+pub const PREFETCH_MAX_SEGMENT: usize = 20 * 1024 * 1024;
+
+impl SegCache {
+    pub fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+        }
+    }
+
+    pub fn get(&mut self, url: &str, now: Instant) -> Option<Vec<u8>> {
+        let fresh = self
+            .entries
+            .get(url)
+            .map(|(_, at)| now.duration_since(*at) < SEG_CACHE_TTL)
+            .unwrap_or(false);
+        if !fresh {
+            self.remove(url);
+            return None;
+        }
+        self.entries.get(url).map(|(b, _)| b.clone())
+    }
+
+    pub fn contains_fresh(&mut self, url: &str, now: Instant) -> bool {
+        self.get(url, now).is_some()
+    }
+
+    pub fn insert(&mut self, url: String, body: Vec<u8>, now: Instant) {
+        if body.len() > PREFETCH_MAX_SEGMENT {
+            return;
+        }
+        self.remove(&url);
+        self.bytes += body.len();
+        self.order.push_back(url.clone());
+        self.entries.insert(url, (body, now));
+        while self.entries.len() > SEG_CACHE_MAX_ENTRIES || self.bytes > SEG_CACHE_MAX_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some((b, _)) = self.entries.remove(&oldest) {
+                self.bytes -= b.len();
+            }
+        }
+    }
+
+    fn remove(&mut self, url: &str) {
+        if let Some((b, _)) = self.entries.remove(url) {
+            self.bytes -= b.len();
+            self.order.retain(|u| u != url);
+        }
+    }
+}
+
+impl Default for SegCache {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ProxyState {
     pub fn new() -> Self {
         Self {
             ctx: Mutex::new(None),
+            // Buffering round: no total-request timeout (a segment
+            // dripping through a jitter dip may take >30 s and must
+            // not be aborted mid-body — that discards nearly-complete
+            // work). Instead: connect fast or fail, and a read
+            // timeout so a truly hung upstream (no bytes for 20 s)
+            // fails and hls.js retries. Pooling/keep-alive reuse the
+            // CDN connection across segments + parallel prefetches.
             client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
+                .connect_timeout(Duration::from_secs(10))
+                .read_timeout(Duration::from_secs(20))
+                .pool_max_idle_per_host(8)
+                .pool_idle_timeout(Duration::from_secs(90))
+                .tcp_keepalive(Duration::from_secs(30))
                 .build()
                 .expect("reqwest client builds"),
             port: Mutex::new(None),
             download_dir: Mutex::new(None),
+            seg_cache: Mutex::new(SegCache::new()),
+            seg_inflight: Mutex::new(HashSet::new()),
+            playlists: Mutex::new(VecDeque::new()),
         }
     }
 }
@@ -243,6 +339,72 @@ fn rewrite_uri_attributes(
         }
     }
     out
+}
+
+/// Ordered media-segment URLs of a plaintext variant playlist,
+/// resolved absolute. Tag lines (`#EXT-X-KEY` etc.) are excluded —
+/// keys are tiny and hls.js fetches them itself. Master playlists
+/// yield variant playlist URLs here; prefetching those is harmless
+/// (small, and the demand path re-checks playlist-ness on serve —
+/// see the cache-hit guard in `handle_conn`).
+pub fn playlist_segment_urls(text: &str, base_url: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| resolve_url(base_url, l))
+        .collect()
+}
+
+/// The next `ahead` segment URLs after `current` in a registered
+/// playlist order; empty when `current` is unknown or last.
+pub fn next_segment_urls(order: &[String], current: &str, ahead: usize) -> Vec<String> {
+    match order.iter().position(|u| u == current) {
+        Some(i) => order.iter().skip(i + 1).take(ahead).cloned().collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Decide from the first chunk whether a body is a playlist (buffer
+/// it whole: decrypt/rewrite) or media (stream it through chunk by
+/// chunk). Playlists are mpegurl-typed, `#EXTM3U`-prefixed, or the
+/// base64-XOR wrapped form (pure ASCII text, small). Segments are
+/// binary (TS sync / AES ciphertext / fMP4) and stream. A small
+/// binary body that happens to be all-ASCII (e.g. a 16-byte key) is
+/// buffered and passed through untouched after decode fails — same
+/// bytes, just not streamed.
+pub fn is_probable_playlist(first: &[u8], content_type: Option<&str>, len: Option<u64>) -> bool {
+    if let Some(ct) = content_type {
+        let ct = ct.to_ascii_lowercase();
+        if ct.contains("mpegurl") {
+            return true;
+        }
+    }
+    // MPEG-TS sync pattern is media, never a playlist.
+    if first.len() > 188 && first[0] == 0x47 && first[188] == 0x47 {
+        return false;
+    }
+    let head = &first[..first.len().min(64)];
+    let trimmed: Vec<u8> = head
+        .iter()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .copied()
+        .collect();
+    if trimmed.starts_with(b"#EXTM3U") {
+        return true;
+    }
+    let small = len.map(|n| n <= 1_048_576).unwrap_or(false);
+    // Wrapped playlists are base64 text: restrict to that alphabet
+    // so binary media (TS sync byte 0x47 is 'G', an ASCII letter)
+    // is never mistaken for a playlist.
+    small
+        && !first.is_empty()
+        && first.iter().all(|b| {
+            b.is_ascii_alphanumeric()
+                || *b == b'+'
+                || *b == b'/'
+                || *b == b'='
+                || b.is_ascii_whitespace()
+        })
 }
 
 /// Proxy URL for an absolute upstream URL:
@@ -476,11 +638,19 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
         };
         (headers, key)
     };
-    let mut req = state.client.get(&upstream);
-    for (k, v) in &headers {
-        req = req.header(k.as_str(), v.as_str());
+    // Prefetch cache hit: a previous segment's parallel prefetch
+    // already fetched this one whole — serve it immediately and
+    // keep the prefetch pipeline moving.
+    {
+        let cached = state.seg_cache.lock().await.get(&upstream, Instant::now());
+        if let Some(body) = cached {
+            let ctype = segment_ctype(&upstream);
+            let result = respond(&mut stream, 200, ctype, &body).await;
+            spawn_prefetch(&state, &upstream, &headers).await;
+            return result;
+        }
     }
-    let resp = match req.send().await {
+    let mut resp = match fetch_upstream(&state, &upstream, &headers).await {
         Ok(r) => r,
         Err(e) => {
             return respond(
@@ -502,8 +672,20 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
         )
         .await;
     }
-    let body = match resp.bytes().await {
-        Ok(b) => b,
+    let resp_ctype = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let resp_len = resp.content_length();
+    // Peek the first chunk to decide playlist (buffer + rewrite)
+    // vs media (stream through). Before the buffering round the
+    // proxy read the WHOLE segment before sending a byte
+    // (store-and-forward: TTFB == total, fixture-measured), so
+    // hls.js saw nothing until each segment fully arrived.
+    let first = match resp.chunk().await {
+        Ok(Some(c)) => c,
+        Ok(None) => return respond(&mut stream, 200, "application/octet-stream", b"").await,
         Err(e) => {
             return respond(
                 &mut stream,
@@ -514,46 +696,229 @@ async fn handle_conn(mut stream: TcpStream, state: Arc<ProxyState>) -> Result<()
             .await;
         }
     };
+    if is_probable_playlist(&first, resp_ctype.as_deref(), resp_len) {
+        let mut body = first.to_vec();
+        loop {
+            match resp.chunk().await {
+                Ok(Some(c)) => {
+                    body.extend_from_slice(&c);
+                    if body.len() > 4 * 1024 * 1024 {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    return respond(
+                        &mut stream,
+                        502,
+                        "text/plain",
+                        format!("upstream read failed: {e}").as_bytes(),
+                    )
+                    .await;
+                }
+            }
+        }
+        // Wrapped playlist? Decrypt + rewrite URLs, serve as m3u8.
+        if !key.is_empty() {
+            if let Some(text) = decode_playlist(&body, &key) {
+                register_playlist(&state, &upstream, &text).await;
+                let proxy_base =
+                    format!("http://127.0.0.1:{}", state.port.lock().await.unwrap_or(0));
+                let rewritten = rewrite_playlist(&text, &upstream, &proxy_base, Some(&key));
+                return respond(
+                    &mut stream,
+                    200,
+                    "application/vnd.apple.mpegurl",
+                    rewritten.as_bytes(),
+                )
+                .await;
+            }
+        }
+        // Plaintext playlist (e.g. mimi's master: not base64-XOR
+        // wrapped)? Rewrite exactly like a decrypted one — but
+        // WITHOUT a pk: there is no playlist key for this provider.
+        if let Ok(text) = std::str::from_utf8(&body) {
+            if text.trim_start().starts_with("#EXTM3U") {
+                register_playlist(&state, &upstream, text).await;
+                let proxy_base =
+                    format!("http://127.0.0.1:{}", state.port.lock().await.unwrap_or(0));
+                let rewritten = rewrite_playlist(text, &upstream, &proxy_base, None);
+                return respond(
+                    &mut stream,
+                    200,
+                    "application/vnd.apple.mpegurl",
+                    rewritten.as_bytes(),
+                )
+                .await;
+            }
+        }
+        // Small non-playlist body (key.bin etc.): pass through.
+        let ctype = segment_ctype(&upstream);
+        let result = respond(&mut stream, 200, ctype, &body).await;
+        spawn_prefetch(&state, &upstream, &headers).await;
+        return result;
+    }
+    // Media segment: stream chunks through as they arrive
+    // (chunked transfer), untouched so hls.js does its native
+    // AES-128 handling. Kick off parallel prefetch of the next
+    // segments first — per-connection throttling means parallel
+    // fetches aggregate ~2x a single connection (diagnosis §2).
+    spawn_prefetch(&state, &upstream, &headers).await;
+    let ctype = segment_ctype(&upstream);
+    respond_chunked(&mut stream, ctype, &first, &mut resp).await
+}
 
-    // Wrapped playlist? Decrypt + rewrite URLs, serve as m3u8.
-    if !key.is_empty() {
-        if let Some(text) = decode_playlist(&body, &key) {
-            let proxy_base = format!("http://127.0.0.1:{}", state.port.lock().await.unwrap_or(0));
-            let rewritten = rewrite_playlist(&text, &upstream, &proxy_base, Some(&key));
-            return respond(
-                &mut stream,
-                200,
-                "application/vnd.apple.mpegurl",
-                rewritten.as_bytes(),
-            )
-            .await;
-        }
-    }
-    // Plaintext playlist (e.g. mimi's master: not base64-XOR wrapped)?
-    // Its relative URLs would otherwise resolve against the proxy URL
-    // itself and 404, so rewrite them exactly like a decrypted one —
-    // but WITHOUT a pk: there is no playlist key for this provider.
-    if let Ok(text) = std::str::from_utf8(&body) {
-        if text.trim_start().starts_with("#EXTM3U") {
-            let proxy_base = format!("http://127.0.0.1:{}", state.port.lock().await.unwrap_or(0));
-            let rewritten = rewrite_playlist(text, &upstream, &proxy_base, None);
-            return respond(
-                &mut stream,
-                200,
-                "application/vnd.apple.mpegurl",
-                rewritten.as_bytes(),
-            )
-            .await;
-        }
-    }
-    // Segments / key.bin / anything else: pass through untouched so hls.js
-    // can do its native AES-128 handling.
-    let ctype = if upstream.ends_with(".bin") || upstream.contains("key") {
+fn segment_ctype(upstream: &str) -> &'static str {
+    if upstream.ends_with(".bin") || upstream.contains("key") {
         "application/octet-stream"
     } else {
         "video/mp2t"
+    }
+}
+
+/// Fetch upstream with the playback headers, retrying transient
+/// failures (connect error / 5xx) twice with backoff — playback
+/// parity with the download path's per-segment retry. Retries only
+/// happen before any body byte is consumed; a mid-body failure is
+/// hls.js's fragment retry to re-request.
+async fn fetch_upstream(
+    state: &Arc<ProxyState>,
+    upstream: &str,
+    headers: &HashMap<String, String>,
+) -> Result<reqwest::Response, String> {
+    let mut last_err = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(300 * attempt)).await;
+        }
+        let mut req = state.client.get(upstream);
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        match req.send().await {
+            Ok(r) if r.status().is_server_error() && attempt < 2 => {
+                last_err = format!("upstream HTTP {}", r.status());
+            }
+            Ok(r) => return Ok(r),
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(last_err)
+}
+
+/// Remember a media playlist's segment order (bounded: last 4
+/// playlists) so `spawn_prefetch` knows the next segments.
+async fn register_playlist(state: &Arc<ProxyState>, playlist_url: &str, text: &str) {
+    if !text.contains("#EXTINF") {
+        return; // master playlist: variants, not segments
+    }
+    let order = playlist_segment_urls(text, playlist_url);
+    if order.is_empty() {
+        return;
+    }
+    let mut guard = state.playlists.lock().await;
+    guard.retain(|(u, _)| u != playlist_url);
+    guard.push_back((playlist_url.to_string(), order));
+    while guard.len() > 4 {
+        guard.pop_front();
+    }
+}
+
+/// Prefetch the next `PREFETCH_AHEAD` segments after `current` in
+/// parallel, into the bounded cache. Best-effort: failures just
+/// mean the demand request fetches normally. Playlists are never
+/// cached (they must go through decrypt/rewrite on demand).
+async fn spawn_prefetch(state: &Arc<ProxyState>, current: &str, headers: &HashMap<String, String>) {
+    let nexts = {
+        let guard = state.playlists.lock().await;
+        let mut found = Vec::new();
+        for (_, order) in guard.iter() {
+            found = next_segment_urls(order, current, PREFETCH_AHEAD);
+            if !found.is_empty() {
+                break;
+            }
+        }
+        found
     };
-    respond(&mut stream, 200, ctype, &body).await
+    for url in nexts {
+        {
+            let mut cache = state.seg_cache.lock().await;
+            if cache.contains_fresh(&url, Instant::now()) {
+                continue;
+            }
+            let mut inflight = state.seg_inflight.lock().await;
+            if !inflight.insert(url.clone()) {
+                continue;
+            }
+        }
+        let state = Arc::clone(state);
+        let headers = headers.clone();
+        tokio::spawn(async move {
+            if let Ok(resp) = fetch_upstream(&state, &url, &headers).await {
+                if resp.status().is_success() {
+                    let ctype = resp
+                        .headers()
+                        .get(reqwest::header::CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .map(|s| s.to_string());
+                    let len = resp.content_length();
+                    if let Ok(body) = resp.bytes().await {
+                        if !is_probable_playlist(&body, ctype.as_deref(), len) {
+                            state.seg_cache.lock().await.insert(
+                                url.clone(),
+                                body.to_vec(),
+                                Instant::now(),
+                            );
+                        }
+                    }
+                }
+            }
+            state.seg_inflight.lock().await.remove(&url);
+        });
+    }
+}
+
+/// Stream a media body to the player as it arrives from upstream
+/// (HTTP chunked). A mid-body upstream error truncates the
+/// response; hls.js retries the fragment.
+async fn respond_chunked(
+    stream: &mut TcpStream,
+    ctype: &str,
+    first: &[u8],
+    resp: &mut reqwest::Response,
+) -> Result<(), String> {
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+    );
+    stream
+        .write_all(head.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    write_chunk(stream, first).await?;
+    loop {
+        match resp.chunk().await {
+            Ok(Some(c)) => write_chunk(stream, &c).await?,
+            Ok(None) => break,
+            Err(e) => return Err(format!("upstream read failed: {e}")),
+        }
+    }
+    stream
+        .write_all(b"0\r\n\r\n")
+        .await
+        .map_err(|e| e.to_string())?;
+    stream.flush().await.map_err(|e| e.to_string())
+}
+
+async fn write_chunk(stream: &mut TcpStream, data: &[u8]) -> Result<(), String> {
+    if data.is_empty() {
+        return Ok(());
+    }
+    stream
+        .write_all(format!("{:x}\r\n", data.len()).as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    stream.write_all(data).await.map_err(|e| e.to_string())?;
+    stream.write_all(b"\r\n").await.map_err(|e| e.to_string())
 }
 
 /// Content-Type for a proxied subtitle file, by extension. `.vtt` is
@@ -883,6 +1248,178 @@ mod tests {
         assert_eq!(
             resolve_url("https://a.b/c/master.m3u8", "seg-0.ts"),
             "https://a.b/c/seg-0.ts"
+        );
+    }
+
+    #[test]
+    fn buffering_helpers_playlist_and_next() {
+        let text = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:8.0,\nseg0.ts\n#EXTINF:8.0,\nhttps://cdn.example/seg1.ts\n#EXT-X-ENDLIST\n";
+        let order = playlist_segment_urls(text, "https://a.b/v/list.m3u8");
+        assert_eq!(
+            order,
+            vec![
+                "https://a.b/v/seg0.ts".to_string(),
+                "https://cdn.example/seg1.ts".to_string()
+            ]
+        );
+        assert_eq!(
+            next_segment_urls(&order, "https://a.b/v/seg0.ts", 2),
+            vec!["https://cdn.example/seg1.ts".to_string()]
+        );
+        assert!(next_segment_urls(&order, "https://cdn.example/seg1.ts", 2).is_empty());
+        assert!(next_segment_urls(&order, "https://x/y.ts", 2).is_empty());
+    }
+
+    #[test]
+    fn buffering_probable_playlist_detection() {
+        // plaintext + wrapped playlists buffer; binary segments stream
+        assert!(is_probable_playlist(
+            b"#EXTM3U\n#EXTINF:8,",
+            None,
+            Some(999_999)
+        ));
+        assert!(is_probable_playlist(b"aGVsbG8td29ybGQ=", None, Some(16)));
+        assert!(is_probable_playlist(
+            &[0x47, 0x40, 0x11],
+            Some("application/vnd.apple.mpegurl"),
+            Some(10)
+        ));
+        let ts: Vec<u8> = (0..188 * 10)
+            .map(|i| if i % 188 == 0 { 0x47 } else { 0x40 })
+            .collect();
+        assert!(!is_probable_playlist(&ts, Some("video/mp2t"), Some(1_880)));
+        // large ASCII body is not a wrapped playlist
+        assert!(!is_probable_playlist(b"aaaaaaaa", None, Some(5_000_000)));
+        // unknown length ASCII: stream (cannot prove playlist)
+        assert!(!is_probable_playlist(b"aaaaaaaa", None, None));
+    }
+
+    #[test]
+    fn buffering_seg_cache_bounds_and_ttl() {
+        let t0 = Instant::now();
+        let mut cache = SegCache::new();
+        for i in 0..(SEG_CACHE_MAX_ENTRIES + 2) {
+            cache.insert(format!("u{i}"), vec![1u8; 100], t0);
+        }
+        assert!(cache.get("u0", t0).is_none(), "oldest evicted by count");
+        assert!(cache.get("u7", t0).is_some());
+        // TTL expiry
+        assert!(cache
+            .get("u7", t0 + SEG_CACHE_TTL + Duration::from_secs(1))
+            .is_none());
+        // oversized segment never cached
+        cache.insert("big".into(), vec![0u8; PREFETCH_MAX_SEGMENT + 1], t0);
+        assert!(cache.get("big", t0).is_none());
+    }
+
+    /// Buffering round fixture: a local origin whose seg0 drips
+    /// (first chunk, 800 ms pause, rest) — the proxy must stream the
+    /// first chunk through immediately (TTFB << total), and after
+    /// seg0 is served it must prefetch seg1/seg2 in parallel so the
+    /// seg1 request is a cache hit (origin sees seg1 exactly once).
+    #[test]
+    fn proxy_streams_segments_and_prefetches_next() {
+        use std::io::{Read as _, Write as _};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let seg1_hits = Arc::new(AtomicUsize::new(0));
+        let hits = Arc::clone(&seg1_hits);
+        let origin = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let oport = origin.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for conn in origin.incoming() {
+                let Ok(mut s) = conn else { continue };
+                let hits = Arc::clone(&hits);
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    if path == "/list.m3u8" {
+                        let body = "#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXTINF:8.0,\nseg0.ts\n#EXTINF:8.0,\nseg1.ts\n#EXTINF:8.0,\nseg2.ts\n#EXT-X-ENDLIST\n";
+                        let _ = s.write_all(
+                            format!("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes(),
+                        );
+                    } else if path == "/seg0.ts" {
+                        let part: Vec<u8> = (0..188 * 100)
+                            .map(|i| {
+                                if i % 188 == 0 {
+                                    0x47
+                                } else if i % 188 == 1 {
+                                    0x40
+                                } else {
+                                    0xFF
+                                }
+                            })
+                            .collect();
+                        let _ = s.write_all(
+                            format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", part.len() * 2).as_bytes(),
+                        );
+                        let _ = s.write_all(&part);
+                        let _ = s.flush();
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                        let _ = s.write_all(&part);
+                    } else {
+                        if path == "/seg1.ts" {
+                            hits.fetch_add(1, Ordering::SeqCst);
+                        }
+                        let body: Vec<u8> = (0..188 * 100)
+                            .map(|i| {
+                                if i % 188 == 0 {
+                                    0x47
+                                } else if i % 188 == 1 {
+                                    0x40
+                                } else {
+                                    0xFF
+                                }
+                            })
+                            .collect();
+                        let _ = s.write_all(
+                            format!("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes(),
+                        );
+                        let _ = s.write_all(&body);
+                    }
+                });
+            }
+        });
+        let state = Arc::new(ProxyState::new());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let pport = rt.block_on(start_proxy(Arc::clone(&state))).unwrap();
+        let get = |upstream: &str| -> (std::time::Duration, std::time::Duration, Vec<u8>) {
+            let enc: String = url::form_urlencoded::byte_serialize(upstream.as_bytes()).collect();
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", pport)).unwrap();
+            let t0 = std::time::Instant::now();
+            s.write_all(
+                format!("GET /hls?url={enc} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes(),
+            )
+            .unwrap();
+            let mut first = [0u8; 1];
+            let n = s.read(&mut first).unwrap();
+            assert_eq!(n, 1);
+            let ttfb = t0.elapsed();
+            let mut body = vec![first[0]];
+            s.read_to_end(&mut body).unwrap();
+            (ttfb, t0.elapsed(), body)
+        };
+        let base = format!("http://127.0.0.1:{oport}");
+        let (_, _, playlist) = get(&format!("{base}/list.m3u8"));
+        assert!(String::from_utf8_lossy(&playlist).contains("seg0.ts"));
+        let (ttfb, total, seg0) = get(&format!("{base}/seg0.ts"));
+        assert!(seg0.len() > 188 * 100, "seg0 body arrived");
+        eprintln!("fixture seg0 ttfb={ttfb:?} total={total:?}");
+        assert!(
+            ttfb < std::time::Duration::from_millis(400),
+            "stream-through: first byte at {ttfb:?}, total {total:?}"
+        );
+        // Give the parallel prefetch a moment, then ask for seg1:
+        // it must come from the proxy cache (origin hit count stays 1).
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let (_, seg1_total, seg1) = get(&format!("{base}/seg1.ts"));
+        assert!(seg1.len() > 188 * 50, "seg1 body arrived");
+        eprintln!("fixture seg1 (prefetch cache) total={seg1_total:?}");
+        assert_eq!(
+            seg1_hits.load(Ordering::SeqCst),
+            1,
+            "seg1 fetched once (prefetch), served from cache; took {seg1_total:?}"
         );
     }
 }

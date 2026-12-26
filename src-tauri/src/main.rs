@@ -116,6 +116,7 @@ fn main() {
         // `auth::register_browser_protocol` at Google-start, and
         // launch-argument handling by `auth.rs`.)
         .plugin(tauri_plugin_deep_link::init())
+        .manage(updater::UpdateDownloadState::default())
         .manage(AppState {
             api: ApiClient::new(String::new()), // session set in setup
             proxy,
@@ -145,6 +146,31 @@ fn main() {
             });
             // Download dir (persisted override or OS default), so the
             // proxy can serve offline downloads from the first paint.
+            // Old update installers: sweep AniStation installers
+            // at/below the running version out of Downloads and the
+            // app-data update folder (AniFam update system port) —
+            // exact installer names only, a newer hand-downloaded
+            // installer is kept, launch never waits on it.
+            {
+                let mut dirs = vec![updater::update_dir(&app_data)];
+                if let Ok(downloads) = app.path().download_dir() {
+                    dirs.push(downloads);
+                }
+                let version = app.package_info().version.to_string();
+                std::thread::spawn(move || {
+                    for dir in &dirs {
+                        let out = updater::cleanup_old_installers(dir, &version);
+                        if !out.removed.is_empty() || !out.failed.is_empty() {
+                            crate::log_msg(&format!(
+                                "[anistation] installer cleanup in {}: removed {}, failed {}",
+                                dir.display(),
+                                out.removed.len(),
+                                out.failed.len()
+                            ));
+                        }
+                    }
+                });
+            }
             let download_dir = downloads::resolve_download_dir(&app_data);
             // Start the loopback HLS proxy before the window is created,
             // so the renderer can play through it from the first paint.
@@ -197,7 +223,7 @@ fn main() {
             auth::auth_google_cancel,
             updater::check_update,
             updater::download_update,
-            updater::launch_installer,
+            updater::cancel_update_download,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AniStation");

@@ -1,5 +1,15 @@
 # AniStation Desktop — Design System
 
+> **Seanime port (2026-12-26, local v0.5.5, unbuilt):** sidebar from AniFam
+> (208px glass / 68px collapsed, Ctrl+B, blurred-poster backdrop whole
+> window), everything else from Seanime measured values (bg #070707,
+> paper #0b0b0b, radius 8/12/4, Inter, 3:4 cards, 480px details banner,
+> white knob-less seekbar) + designed light theme (Seanime has none).
+> Both light and dark stay. One red family: JJK #8c1d1d default, accent
+> presets in Settings. Implementation: port layer at the end of
+> `src/styles.css` + `src/player.css`. The v0.4.0 tokens below are
+> superseded where the port layer overrides them.
+
 Single source of truth for the app's look (see `src/styles.css`).
 Brand (from the real APK): black / white, one red (`#FF2D55`, progress +
 primary accents), one green (`#22C55E`, AIRING). No purple/indigo

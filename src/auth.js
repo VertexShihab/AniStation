@@ -1,4 +1,4 @@
-/* AniStation v0.5.4 — Auth screen (Route$Auth).
+/* AniStation v0.5.5 — Auth screen (Route$Auth).
  * Three ways in, one by one, exactly as the real app offers them:
  *   1. Sign in with Google — the REAL server flow, recovered from the
  *      APK (v0.4.3): the app asks AniStation's server to start the
@@ -76,12 +76,18 @@
   async function syncAuthWinMax() {
     const w = authWin();
     if (!w) return;
-    try { $("authWinMax").classList.toggle("maximized", await w.isMaximized()); } catch { /* no window api */ }
+    try { $("authWinMax").classList.toggle("maximized",
+      (window.isWindowFullscreen && window.isWindowFullscreen()) || await w.isMaximized()); } catch { /* no window api */ }
   }
   $("authWinMin").onclick = async () => { try { await authWin()?.minimize(); } catch { /* no window api */ } };
   $("authWinMax").onclick = async () => {
     const w = authWin();
     if (!w) return;
+    // F11 fullscreen (v0.5.5): restore glyph exits + restores.
+    if (window.isWindowFullscreen && window.isWindowFullscreen()) {
+      window.toggleWindowFullscreen();
+      return;
+    }
     try { await w.toggleMaximize(); await syncAuthWinMax(); } catch { /* no window api */ }
   };
   $("authWinClose").onclick = async () => { try { await authWin()?.close(); } catch { window.close(); } };

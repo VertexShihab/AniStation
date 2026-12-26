@@ -1,4 +1,4 @@
-/* AniStation v0.5.4 — player styles ONLY.
+/* AniStation v0.5.5 — player styles ONLY.
  * Every player rule lives here (loaded after styles.css, so these win).
  * The player is always dark (opaque black surface), in both themes.
  * Chrome (top/bottom bars) is FULLY TRANSPARENT (v0.4.5 follow-up 2):
@@ -6,7 +6,7 @@
  * straight through behind the top and bottom bars. The glyphs/text
  * stay readable with drop-shadows on the glyphs themselves, never a
  * background behind the bar. The settings panel keeps its Liquid
- * Glass treatment (blur(24px) saturate(1.4), translucent fill) — it
+ * Glass treatment (blur(16px) saturate(1.25), translucent fill) — it
  * is a floating panel, not a bar. No center overlay controls exist
  * any more — controls live ONLY in the bottom bar. v0.4.1: the
  * settings panel is compact (Android-style rows) and picker rows
@@ -140,8 +140,8 @@
   width: min(330px, calc(100% - 32px)); max-height: calc(100% - 96px); overflow-y: auto;
   padding: 14px 16px 16px;
   background: rgba(20,20,22,.72);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 20px;
   box-shadow: 0 24px 60px rgba(0,0,0,.55); }
 .p-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
@@ -202,8 +202,8 @@
 .p-sheet-pop { position: absolute; z-index: 12; max-height: min(420px, calc(100% - 100px));
   overflow-y: auto; padding: 6px;
   background: rgba(20,20,22,.78);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 16px;
   box-shadow: 0 24px 60px rgba(0,0,0,.55); }
 /* Group labels inside a picker box (v0.5.3, Subtitle style groups):
@@ -274,29 +274,32 @@ body.player-mode.player-top-hidden .player-popup { top: 0; }
 .player-popup-card { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .player-popup-card #playerWrap { width: 100%; max-height: 100%; max-width: 100%;
   border-radius: 0; box-shadow: none; }
-/* VLC-style aspect ratios: the wrap's box changes, video letterboxes. */
-#playerWrap[data-aspect="16:10"] { aspect-ratio: 16/10; }
+/* Aspect modes (v0.5.5, RVX-style): the wrap keeps its 16:10 box
+ * in the windowed popup for Fit/Stretch/Crop; preset frames change
+ * the wrap box like the old VLC ratios did. */
+#playerWrap[data-aspect="fit"], #playerWrap[data-aspect="stretch"],
+#playerWrap[data-aspect="crop"], #playerWrap[data-aspect="16:10"] { aspect-ratio: 16/10; }
 #playerWrap[data-aspect="16:9"] { aspect-ratio: 16/9; }
 #playerWrap[data-aspect="4:3"] { aspect-ratio: 4/3; }
 #playerWrap[data-aspect="21:9"] { aspect-ratio: 21/9; }
 #playerWrap[data-aspect="1:1"] { aspect-ratio: 1/1; }
 #playerWrap[data-aspect="5:4"] { aspect-ratio: 5/4; }
-/* --- FULLSCREEN aspect ratios (v0.4.2, v0.4.5): the fullscreen
- * element is now the whole DOCUMENT (v0.4.5). The VIDEO element is
- * still resized directly per ratio (object-fit: cover crops the
- * source into the new frame, flex centres it in the wrap) — sizing
- * the wrap alone never moved the video, that is why A once only
- * showed a toast and the video never changed. 16:9 is the normal
- * full frame (contain); the rest crop to their frame. v0.4.6: in
- * fullscreen the titlebar hides on idle (Workstream E), so the
- * video area is the full screen then, not 48px shorter. --- */
-#playerWrap.fs #video { object-fit: cover; }
-#playerWrap.fs[data-aspect="16:9"] #video { width: 100%; height: 100%; object-fit: contain; }
-#playerWrap.fs[data-aspect="16:10"] #video { width: calc(100vh * 16 / 10); height: 100%; }
-#playerWrap.fs[data-aspect="21:9"] #video { width: 100%; height: calc(100vw * 9 / 21); }
-#playerWrap.fs[data-aspect="4:3"] #video { width: calc(100vh * 4 / 3); height: 100%; }
-#playerWrap.fs[data-aspect="1:1"] #video { width: 100vh; height: 100%; }
-#playerWrap.fs[data-aspect="5:4"] #video { width: calc(100vh * 5 / 4); height: 100%; }
+/* --- FULLSCREEN aspect modes (v0.5.5): the fullscreen element is
+ * the whole DOCUMENT (v0.4.5); the VIDEO element is sized directly
+ * and flex-centred in the wrap, always INSIDE the screen bounds.
+ * Fit = contain (whole video, no cut, the default); Stretch = fill
+ * (shape changes); Crop = cover (edges cut, labelled in the UI);
+ * presets = cover into a ratio frame whose width is min()-capped
+ * by both screen dimensions, so it can never overflow. --- */
+#playerWrap.fs[data-aspect="fit"] #video { width: 100%; height: 100%; object-fit: contain; }
+#playerWrap.fs[data-aspect="stretch"] #video { width: 100%; height: 100%; object-fit: fill; }
+#playerWrap.fs[data-aspect="crop"] #video { width: 100%; height: 100%; object-fit: cover; }
+#playerWrap.fs[data-aspect="16:10"] #video { width: min(100%, calc(100vh * 16 / 10)); aspect-ratio: 16/10; height: auto; max-height: 100%; object-fit: cover; }
+#playerWrap.fs[data-aspect="16:9"] #video { width: min(100%, calc(100vh * 16 / 9)); aspect-ratio: 16/9; height: auto; max-height: 100%; object-fit: cover; }
+#playerWrap.fs[data-aspect="21:9"] #video { width: min(100%, calc(100vh * 21 / 9)); aspect-ratio: 21/9; height: auto; max-height: 100%; object-fit: cover; }
+#playerWrap.fs[data-aspect="4:3"] #video { width: min(100%, calc(100vh * 4 / 3)); aspect-ratio: 4/3; height: auto; max-height: 100%; object-fit: cover; }
+#playerWrap.fs[data-aspect="1:1"] #video { width: min(100%, 100vh); aspect-ratio: 1/1; height: auto; max-height: 100%; object-fit: cover; }
+#playerWrap.fs[data-aspect="5:4"] #video { width: min(100%, calc(100vh * 5 / 4)); aspect-ratio: 5/4; height: auto; max-height: 100%; object-fit: cover; }
 
 /* --- mini player: same video, re-parented --- */
 #miniPlayer #playerWrap { border-radius: 0; max-height: none; aspect-ratio: 16/9; }
@@ -313,3 +316,70 @@ body.player-mode.player-top-hidden .player-popup { top: 0; }
   .p-flash.go { animation: none; }
   .p-chrome, .switch .sl, .switch .sl::before { transition: none; }
 }
+
+/* ================================================================
+   Seanime player chrome (v0.5.5 local port): 48px bar row, bare
+   icons, 4px white chapter-segment seekbar (no knob, no accent),
+   320px black/85 blur menus r12, skip bottom-112. AniStation
+   must-keeps untouched: VLC keys, aspect modes, F/F11, subtitle
+   panel, server picker, sub/dub, speed, auto-next, mini player.
+   ================================================================ */
+#playerWrap { border-radius: 12px; }
+.p-top { padding: 20px 20px 16px; }
+.p-title { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.p-sub { color: rgba(255,255,255,.55); font-weight: 500; }
+.p-bottom { padding: 8px 20px 14px; }
+.p-controls { height: 48px; gap: 2px; margin-top: 2px; }
+.p-btn { width: 40px; height: 40px; border-radius: 8px; }
+.p-btn:hover { background: rgba(255,255,255,.12); }
+.p-btn svg { width: 24px; height: 24px; }
+.p-btn.p-aspect { width: auto; min-width: 52px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.p-time { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.p-seek { height: 20px; }
+.p-seek .track { height: 4px; background: rgba(255,255,255,.28); border-radius: 2px; }
+.p-seek:hover .track { height: 6px; }
+.p-seek .buf { background: rgba(255,255,255,.45); border-radius: 2px; }
+.p-seek .fill { background: #fff; border-radius: 2px; }
+.p-seek .thumb { display: none; }
+.p-seek .mark { top: 50%; width: 7px; height: 7px; background: #fff; border-radius: 1px;
+  transform: translate(-50%, -50%) rotate(45deg); box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.p-seek .tip { bottom: 24px; background: rgba(0,0,0,.85); border-radius: 8px;
+  font-size: 12px; font-weight: 600; padding: 5px 9px; }
+.p-vol { width: 72px; transition: width .2s ease; }
+.p-vol:hover { width: 96px; }
+#skipBox { right: 20px; bottom: 112px; }
+#skipBtn { border-radius: 8px; height: 40px; padding: 0 18px; font-weight: 600; }
+#skipBtn:hover { background: #fff; }
+#autoNextBox { bottom: 112px; background: rgba(0,0,0,.85); border-radius: 12px;
+  border-color: rgba(255,255,255,.12); backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px); font-weight: 500; }
+#autoNextCancel { border-radius: 8px; font-weight: 600; }
+.p-toast { border-radius: 12px; background: rgba(0,0,0,.85); font-weight: 500; padding: 9px 16px; }
+.p-toast.speed { border-radius: 12px; font-weight: 700; }
+.p-flash { border-radius: 8px; background: rgba(0,0,0,.65); }
+.p-sheet { width: min(320px, calc(100% - 32px)); top: 64px; right: 20px;
+  background: rgba(0,0,0,.85); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 12px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  padding: 10px 14px 12px; }
+.p-sheet h4, .p-keys-head { font-size: 15px; font-weight: 700; }
+.p-sheet-row, .p-set-row { min-height: 40px; border-bottom-color: rgba(255,255,255,.08); }
+.p-sheet-row .lbl, .p-set-row .lbl { font-weight: 500; }
+.p-sheet-row .val, .p-set-row .row-val, .p-sheet-foot { color: rgba(255,255,255,.55); }
+.p-sheet-pop { background: rgba(0,0,0,.85); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 12px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.p-pop-opt { border-radius: 8px; min-height: 40px; }
+.p-pop-opt:hover { background: rgba(255,255,255,.08); }
+.p-pop-opt.active { background: var(--accent-soft); color: #fff; }
+.p-pop-opt.active .opt-desc { color: rgba(255,255,255,.55); }
+.p-pop-opt .opt-check { color: var(--accent-text); }
+.p-pop-head { color: rgba(255,255,255,.55); }
+.p-sheet-pop .ss-seg-btn.on { background: var(--accent); color: var(--accent-on); }
+.p-sheet-pop .ss-dot.on { box-shadow: 0 0 0 2px rgba(0,0,0,.45), 0 0 0 4px var(--accent-hover); }
+.sheet-x { border-radius: 8px; background: rgba(255,255,255,.08); }
+.sheet-x:hover { background: rgba(255,255,255,.16); }
+.switch { width: 38px; height: 22px; flex-basis: 38px; }
+.switch .sl { border-radius: 11px; background: rgba(255,255,255,.22); }
+.switch .sl::before { width: 16px; height: 16px; }
+.switch input:checked + .sl { background: var(--accent); }
+.switch input:checked + .sl::before { transform: translateX(16px); }
+.spinner { border-top-color: #fff; }

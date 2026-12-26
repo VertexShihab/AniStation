@@ -6,9 +6,15 @@
 <title>AniStation</title>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="player.css">
-<script src="vendor/hls.min.js"></script>
 </head>
 <body>
+<!-- Seanime port (v0.5.5 local): AniFam blurred-poster backdrop spans
+     the WHOLE window (idle plum gradient until art loads); the AniFam
+     glass sidebar sits over it, body surfaces are near-opaque Seanime
+     paper over it — no sidebar seam. Art is set by app.js
+     (window.setBackdropArt) from hero/details covers. -->
+<div id="bgArt" aria-hidden="true"><img id="bgArtImg" alt=""></div>
+<div id="bgScrim" aria-hidden="true"></div>
 <!-- Frameless window (v0.3.0): the app draws its own titlebar.
      ytm-rs rebuild: 64px bar copied from the real ytm-rs app —
      hamburger, AniStation logo / wordmark, back / forward / refresh,
@@ -51,23 +57,24 @@
 
 <div id="shell" class="hidden">
   <aside id="sidebar">
-    <!-- No logo here any more (v0.4.2): it lives in the titlebar next
-         to the hamburger, like YouTube Music — so it shows in both
-         the expanded sidebar and the collapsed icon rail. -->
+    <!-- AniFam sidebar (Seanime port): brand row 56px (logo 30 + word),
+         nav rows 42px, My List badge, Collapse + Settings foot rows.
+         Collapsed = 68px icon rail (Ctrl+B / Collapse row / hamburger),
+         persisted in as_sidebar_collapsed. -->
+    <div class="side-brand" id="sideBrand" data-tauri-drag-region="false"><img class="logo-img" src="assets/icon.png" alt=""><span class="brand-word">AniStation</span></div>
     <nav id="sideNav">
       <button class="side-nav-btn active" data-nav="home"><span class="nav-ico" data-ico="home"></span><span class="nav-lbl">Home</span></button>
+      <button class="side-nav-btn" data-nav="discover"><span class="nav-ico" data-ico="compass"></span><span class="nav-lbl">Discover</span></button>
       <button class="side-nav-btn" data-nav="schedule"><span class="nav-ico" data-ico="schedule"></span><span class="nav-lbl">Schedule</span></button>
-      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico" data-ico="heart"></span><span class="nav-lbl">My List</span></button>
+      <button class="side-nav-btn" data-nav="mylist"><span class="nav-ico" data-ico="heart"></span><span class="nav-lbl">My List</span><span class="nav-badge hidden" id="myListBadge"></span></button>
+      <button class="side-nav-btn" data-nav="history"><span class="nav-ico" data-ico="clock"></span><span class="nav-lbl">History</span></button>
       <button class="side-nav-btn" data-nav="downloads"><span class="nav-ico" data-ico="download"></span><span class="nav-lbl">Downloads</span></button>
-      <button class="side-nav-btn" data-nav="you"><span class="nav-ico" data-ico="user"></span><span class="nav-lbl">You</span></button>
+      <button class="side-nav-btn" data-nav="you"><span class="nav-ico" data-ico="user"></span><span class="nav-lbl">Profile</span></button>
     </nav>
-    <div class="side-sec" id="sidePlaylists">
-      <div class="side-sec-title">My Lists</div>
-      <div id="sidePlRows"></div>
-    </div>
     <div class="side-foot">
+      <button class="side-nav-btn side-collapse" id="sideCollapseBtn"><span class="nav-ico" data-ico="panelLeft"></span><span class="nav-lbl">Collapse</span></button>
       <button class="side-nav-btn side-settings" id="sideSettingsBtn"><span class="nav-ico" data-ico="settings"></span><span class="nav-lbl">Settings</span></button>
-      <div class="side-version">AniStation v0.5.4</div>
+      <div class="side-version">AniStation v0.5.5</div>
       <div class="side-mini hidden" id="sideMini"></div>
     </div>
   </aside>
@@ -123,6 +130,9 @@
       <div id="detailsError" class="error hidden"></div>
       <div id="detailsBody" class="hidden">
         <div id="playerSlot"></div>
+        <!-- Seanime details banner (480px): banner art (or cover crop)
+             + gradients; head overlaps it. Set in details.js. -->
+        <div id="dBanner" aria-hidden="true"><img id="dBannerImg" alt=""></div>
         <div class="details-head">
           <img id="dCover" alt="">
           <div class="details-head-info">
@@ -131,7 +141,7 @@
             <div id="dSubMeta" class="meta small"></div>
             <div class="details-actions">
               <button id="dWatch" class="btn pill white"><span data-ico="play"></span> Watch</button>
-              <button id="dMyList" class="btn pill white">Add to list</button>
+              <button id="dMyList" class="btn pill">Add to list</button>
               <button id="dBulkDl" class="btn pill"><span data-ico="download"></span> Download</button>
               <button id="dLike" class="btn pill"><span data-ico="thumbsUp"></span> <span id="dLikeN">0</span></button>
               <button id="dDislike" class="btn pill"><span data-ico="thumbsDown"></span> <span id="dDislikeN">0</span></button>
@@ -241,8 +251,12 @@
     <h3>Update Available</h3>
     <p>A newer version of AniStation is available. Update now for the best experience.</p>
     <div class="sheet-notes"><div class="sheet-notes-head">What's new? <span id="updVersion"></span></div><ul id="updNotes"></ul><div id="updMore" class="muted small hidden"></div></div>
+    <div id="updBar" class="upd-bar hidden"><div id="updFill" class="upd-fill"></div></div>
+    <p id="updStatus" class="upd-status hidden"></p>
+    <p id="updError" class="upd-error hidden"></p>
     <button id="updNow" class="btn pill white block">Update Now</button>
-    <button id="updSkip" class="btn pill block">Skip Version</button>
+    <button id="updRelease" class="btn pill block hidden">View Release</button>
+    <button id="updSkip" class="btn pill block">Later</button>
   </div>
 </div>
 
@@ -327,8 +341,12 @@
 <script src="subtitles.js"></script>
 <script src="offlineRetry.js"></script>
 <script src="playbackHelpers.js"></script>
+<script src="bufferingLogic.js"></script>
+<script src="aspectModes.js"></script>
+<script src="windowFullscreen.js"></script>
 <script src="app.js"></script>
 <script src="playerTimers.js"></script>
+<script src="episodeNav.js"></script>
 <script src="player.js"></script>
 <script src="episodeRanges.js"></script>
 <script src="episodeSort.js"></script>

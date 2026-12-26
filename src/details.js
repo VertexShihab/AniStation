@@ -30,7 +30,7 @@
   let epNewestFirst = store.get("as_ep_newest_first", false);
 
   const elsD = {};
-  ["detailsLoading","detailsError","detailsBody","dCover","dTitle","dMeta","dSubMeta",
+  ["detailsLoading","detailsError","detailsBody","dCover","dTitle","dMeta","dSubMeta","dBannerImg",
    "dDesc","dDescMore","dDescWrap","dGenres","dWatch","dMyList","dBulkDl","dLike","dLikeN",
    "dDislike","dDislikeN","dAudioPill","dServerPill","dNextAiring","dLinks",
    "cardsWatchOrder","woEmpty","tabEpisodes","tabWatchOrder","tabMoreLike",
@@ -95,6 +95,17 @@
     elsD.dCover.src = imgUrl(coverOf(d));
     elsD.dCover.dataset.raw = coverOf(d);
     elsD.dCover.dataset.fallback = d.thumbnailImage || "";
+    /* Seanime banner: banner art when the API provides it, else the
+     * cover cropped wide; backdrop follows the same art. */
+    if (elsD.dBannerImg) {
+      const banner = d.bannerImage || coverOf(d);
+      elsD.dBannerImg.removeAttribute("data-step");
+      elsD.dBannerImg.style.visibility = "";
+      elsD.dBannerImg.src = imgUrl(banner);
+      elsD.dBannerImg.dataset.raw = banner;
+      elsD.dBannerImg.dataset.fallback = coverOf(d);
+    }
+    if (window.setBackdropArt) setBackdropArt(d.bannerImage || coverOf(d));
     elsD.dTitle.textContent = titleOf(d);
     const meta = [];
     if (d.format) meta.push(esc(d.format));
@@ -128,6 +139,18 @@
     updateLikeButtons();
     renderTabs();
     renderEpisodeList();
+    /* Perf: watch order / recommendations / relations / characters
+     * sit below the fold — building them synchronously delayed the
+     * episode list paint on big series. They fill in on the next
+     * frame; a fast tab click still lands on filled content. The
+     * identity check stops a stale frame painting over a newer
+     * anime if the user navigates again immediately. */
+    requestAnimationFrame(() => {
+      if (currentDetails !== d) return;
+      renderSecondarySections(d);
+    });
+  }
+  function renderSecondarySections(d) {
     // watch order (same row shell as the episodes list, v0.4.9) /
     // recommendations / relations / characters
     renderWatchOrder(d.watchOrder || []);
@@ -141,7 +164,7 @@
       const img = typeof c.image === "string" ? c.image : ((c.image && (c.image.large || c.image.medium)) || "");
       const div = document.createElement("div");
       div.className = "card";
-      div.innerHTML = `<img src="${esc(imgUrl(img))}" data-raw="${esc(img)}" alt="" loading="lazy"><div class="t">${esc(name)}</div><div class="s">${esc(c.role || "")}</div>`;
+      div.innerHTML = `<img src="${esc(imgUrl(img))}" data-raw="${esc(img)}" alt="" loading="lazy" decoding="async"><div class="t">${esc(name)}</div><div class="s">${esc(c.role || "")}</div>`;
       elsD.cardsChars.appendChild(div);
     });
     elsD.secChars.classList.toggle("hidden", !(d.characters || []).length);
@@ -183,7 +206,7 @@
           format: currentDetails.format, status: currentDetails.status, listStatus: st };
         store.set("as_mylist", l);
         updateMyListBtn();
-        if (window.renderSidePlaylists) renderSidePlaylists();
+        if (window.renderMyListBadge) renderMyListBadge();
         closeSheet();
         toast(`Saved to ${st}`);
       };
@@ -196,7 +219,7 @@
       delete l[id];
       store.set("as_mylist", l);
       updateMyListBtn();
-      if (window.renderSidePlaylists) renderSidePlaylists();
+      if (window.renderMyListBadge) renderMyListBadge();
       closeSheet();
       toast("Removed from My List");
     };
@@ -431,37 +454,61 @@
     }
     const eps = visibleEpisodes();
     elsD.epCount.textContent = epQuery ? `${eps.length} of ${n} episodes` : `${n} episodes`;
-    const watched = store.get(`as_watched_${currentDetails.anilistId}`, []);
+    const watched = new Set(store.get(`as_watched_${currentDetails.anilistId}`, []));
     const cover = coverOf(currentDetails);
     const durMin = currentDetails.duration || 0;
-    for (const ep of eps) {
-      const isWatched = watched.includes(ep);
+    /* Perf: rows are built into a fragment (one DOM insert, not 99)
+     * and clicks/keys are delegated to the list (see below) instead
+     * of 3 listeners + a querySelector per row. A search matching
+     * hundreds of episodes renders the first chunk immediately and
+     * the rest in idle batches, so typing stays responsive; the
+     * generation counter cancels batches from a stale render. */
+    const gen = ++renderEpisodeList._gen;
+    /* Rows are built as ONE HTML string per chunk (single parse)
+     * instead of createElement + innerHTML per row — with delegated
+     * events there are no per-row listeners to attach. */
+    const coverUrl = esc(imgUrl(cover));
+    const coverRaw = esc(cover);
+    const rowHtml = (ep) => {
+      const isWatched = watched.has(ep);
       const prog = getProgress(currentDetails.anilistId, ep);
       const dur = durMin * 60;
       const pct = dur > 0 && prog > 0 ? Math.min(100, Math.round((prog / dur) * 100)) : 0;
       const barPct = isWatched ? 100 : pct;
       const left = !isWatched && prog > 0 && dur > 0
         ? `${Math.max(1, Math.ceil((dur - prog) / 60))} min left` : "";
-      const row = document.createElement("div");
-      row.className = "ep-row" + (isWatched ? " watched" : "");
-      row.setAttribute("role", "button");
-      row.setAttribute("tabindex", "0");
-      row.setAttribute("aria-label", `Play episode ${ep}${isWatched ? " (watched)" : ""}`);
-      row.innerHTML = `<span class="ep-row-thumb"><img src="${esc(imgUrl(cover))}" data-raw="${esc(cover)}" alt="" loading="lazy"></span>
-        <span class="ep-row-main"><span class="ep-row-title">Episode ${ep}</span>${isWatched ? `<span class="ep-row-meta">Watched</span>` : left ? `<span class="ep-row-meta">${left}</span>` : ""}</span>
-        ${durMin ? `<span class="ep-row-dur">${durMin} min</span>` : ""}
-        <button class="ep-row-kebab kebab" aria-label="More options">${ICO.more}</button>
-        <span class="ep-row-play" aria-hidden="true">${ICO.play}</span>
-        ${barPct > 0 ? `<span class="ep-prog"><i style="width:${barPct}%"></i></span>` : ""}`;
-      row.onclick = () => playEpisode(ep);
-      row.onkeydown = (e) => {
-        if (e.target.closest(".kebab")) return;
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playEpisode(ep); }
+      return `<div class="ep-row${isWatched ? " watched" : ""}" role="button" tabindex="0" data-ep="${ep}" aria-label="Play episode ${ep}${isWatched ? " (watched)" : ""}"><span class="ep-row-thumb"><img src="${coverUrl}" data-raw="${coverRaw}" alt="" loading="lazy" decoding="async"></span><span class="ep-row-main"><span class="ep-row-title">Episode ${ep}</span>${isWatched ? `<span class="ep-row-meta">Watched</span>` : left ? `<span class="ep-row-meta">${left}</span>` : ""}</span>${durMin ? `<span class="ep-row-dur">${durMin} min</span>` : ""}<button class="ep-row-kebab kebab" aria-label="More options">${ICO.more}</button><span class="ep-row-play" aria-hidden="true">${ICO.play}</span>${barPct > 0 ? `<span class="ep-prog"><i style="width:${barPct}%"></i></span>` : ""}</div>`;
+    };
+    const CHUNK = 120;
+    elsD.epList.innerHTML = eps.slice(0, CHUNK).map(rowHtml).join("");
+    if (eps.length > CHUNK) {
+      let i = CHUNK;
+      const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 16));
+      const step = () => {
+        if (gen !== renderEpisodeList._gen) return;
+        elsD.epList.insertAdjacentHTML("beforeend", eps.slice(i, i + CHUNK).map(rowHtml).join(""));
+        i += CHUNK;
+        if (i < eps.length) idle(step);
       };
-      row.querySelector(".ep-row-kebab").onclick = (e) => { e.stopPropagation(); openKebab(e, ep); };
-      elsD.epList.appendChild(row);
+      idle(step);
     }
   }
+  renderEpisodeList._gen = 0;
+  /* Delegated episode-row events (perf round): one listener pair for
+   * the whole list instead of per-row handlers. */
+  elsD.epList.addEventListener("click", (e) => {
+    const row = e.target.closest(".ep-row");
+    if (!row) return;
+    const ep = Number(row.dataset.ep);
+    if (e.target.closest(".kebab")) { e.stopPropagation(); openKebab(e, ep); return; }
+    playEpisode(ep);
+  });
+  elsD.epList.addEventListener("keydown", (e) => {
+    if (e.target.closest(".kebab")) return;
+    const row = e.target.closest(".ep-row");
+    if (!row) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playEpisode(Number(row.dataset.ep)); }
+  });
   /* Watch order uses the same row shell as the episodes list
    * (v0.4.9): tiny thumb, title, muted meta built from the same
    * data the old anime cards showed (status · score · Ep N), and a
@@ -483,7 +530,7 @@
       row.setAttribute("role", "button");
       row.setAttribute("tabindex", "0");
       row.setAttribute("aria-label", `Open ${titleOf(it)}`);
-      row.innerHTML = `<span class="ep-row-thumb"><img src="${esc(imgUrl(coverOf(it)))}" data-raw="${esc(coverOf(it))}" alt="" loading="lazy"></span>
+      row.innerHTML = `<span class="ep-row-thumb"><img src="${esc(imgUrl(coverOf(it)))}" data-raw="${esc(coverOf(it))}" alt="" loading="lazy" decoding="async"></span>
         <span class="ep-row-main"><span class="ep-row-title">${esc(titleOf(it))}</span>${meta ? `<span class="ep-row-meta">${meta}</span>` : ""}</span>
         <span class="ep-row-open" aria-hidden="true">${ICO.chevronRight}</span>`;
       const open = () => openDetails(it.anilistId);
@@ -705,6 +752,11 @@
   window.Details = {
     playEpisode,
     showDetails,
+    /* v0.5.5: series-end navigation fetches the next series' details
+     * itself (preflight) and hands them here so the details page
+     * behind the player — and the page closing the player returns
+     * to — is that series, not the one just finished. */
+    adoptDetails(d) { if (d) renderDetails(d); },
     /* v0.5.3: the player calls this on close (player.js closePopup
      * + the mini-player close paths) so Watched / resume progress
      * on the episode rows updates immediately instead of staying

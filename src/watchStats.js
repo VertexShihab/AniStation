@@ -1,4 +1,4 @@
-/* AniStation v0.5.4 — Watch stats (You page).
+/* AniStation v0.5.5 — Watch stats (You page).
  * Local-only totals computed from data the app already stores:
  *  - as_watched_<anilistId>: JSON array of watched episode numbers
  *    (set when an episode starts playing, or marked by hand on the

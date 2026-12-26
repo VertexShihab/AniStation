@@ -27,9 +27,15 @@
     });
     const grid = $("cardsMyList");
     grid.innerHTML = "";
-    let list = Object.values(myList());
+    const all = myList();
+    let list = Object.values(all);
     if (myListFilter !== "All") list = list.filter((it) => (it.listStatus || "Plan to watch") === myListFilter);
-    list.forEach((it) => {
+    /* Perf: a big list (200+) rendered synchronously froze the page
+     * change. First chunk paints immediately, the rest fills in
+     * idle batches; the generation counter cancels stale batches
+     * when the filter changes or the page is re-opened. */
+    const gen = ++renderMyList._gen;
+    const buildCard = (it) => {
       const card = cardEl(it);
       const badge = document.createElement("div");
       badge.className = "s";
@@ -41,17 +47,30 @@
         openStatusMenu(e, it);
       };
       card.appendChild(badge);
-      grid.appendChild(card);
-    });
-    $("mylistEmpty").classList.toggle("hidden", list.length > 0 || Object.keys(myList()).length > 0);
-    if (Object.keys(myList()).length === 0) $("mylistEmpty").classList.remove("hidden");
-    if (window.renderSidePlaylists) renderSidePlaylists();
+      return card;
+    };
+    const CHUNK = 60;
+    const first = document.createDocumentFragment();
+    list.slice(0, CHUNK).forEach((it) => first.appendChild(buildCard(it)));
+    grid.appendChild(first);
+    if (list.length > CHUNK) {
+      let i = CHUNK;
+      const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 16));
+      const step = () => {
+        if (gen !== renderMyList._gen) return;
+        const frag = document.createDocumentFragment();
+        list.slice(i, i + CHUNK).forEach((it) => frag.appendChild(buildCard(it)));
+        grid.appendChild(frag);
+        i += CHUNK;
+        if (i < list.length) idle(step);
+      };
+      idle(step);
+    }
+    $("mylistEmpty").classList.toggle("hidden", list.length > 0 || Object.keys(all).length > 0);
+    if (Object.keys(all).length === 0) $("mylistEmpty").classList.remove("hidden");
+    if (window.renderMyListBadge) renderMyListBadge();
   };
-  /* Sidebar "My Lists" rows open My List filtered to one status (v0.3.1). */
-  window.renderMyListFiltered = function (status) {
-    myListFilter = status;
-    renderMyList();
-  };
+  renderMyList._gen = 0;
   function openStatusMenu(e, item) {
     const menu = els.kebabMenu;
     menu.innerHTML = "";
@@ -100,7 +119,7 @@
       const left = dur > 0 && prog > 0 ? `Episode ${it.episode} • ${Math.max(0, Math.round((dur - prog) / 60))}m left` : `Episode ${it.episode} • ${it.type || "sub"}`;
       const row = document.createElement("div");
       row.className = "history-row";
-      row.innerHTML = `<img src="${esc(imgUrl(it.cover || ""))}" data-raw="${esc(it.cover || "")}" alt="" loading="lazy">
+      row.innerHTML = `<img src="${esc(imgUrl(it.cover || ""))}" data-raw="${esc(it.cover || "")}" alt="" loading="lazy" decoding="async">
         <div class="h-info"><div class="h-title">${esc(it.title)}</div>
         <div class="h-sub">${esc(left)} · ${esc(relTime(it.at))}</div>
         ${pct > 0 ? `<div class="h-prog"><i style="width:${pct}%"></i></div>` : ""}</div>`;
@@ -182,7 +201,7 @@
       const row = document.createElement("div");
       row.className = "dl-row";
       row.style.cursor = "pointer";
-      row.innerHTML = `<img src="${esc(imgUrl(g.cover || ""))}" data-raw="${esc(g.cover || "")}" alt="" loading="lazy">
+      row.innerHTML = `<img src="${esc(imgUrl(g.cover || ""))}" data-raw="${esc(g.cover || "")}" alt="" loading="lazy" decoding="async">
         <div class="dl-info"><div class="dl-title">${esc(g.title)}</div>
         <div class="dl-sub">${g.eps.length} episode${g.eps.length > 1 ? "s" : ""} · ${done} downloaded</div></div>
         <span class="chev" style="color:var(--muted)">${ICO.chevronRight}</span>`;
@@ -215,7 +234,7 @@
           : d.status === "error" ? `Failed: ${esc(d.error || "unknown error")}`
           : d.status === "paused" ? `Paused — ${prog}`
           : `Downloading… ${prog}`;
-        row.innerHTML = `<img src="${esc(imgUrl(group.cover || ""))}" data-raw="${esc(group.cover || "")}" alt="" loading="lazy">
+        row.innerHTML = `<img src="${esc(imgUrl(group.cover || ""))}" data-raw="${esc(group.cover || "")}" alt="" loading="lazy" decoding="async">
           <div class="dl-info"><div class="dl-title">Episode ${d.episode} (${esc(d.type_ || "sub")})</div>
           <div class="dl-sub">${state}</div>
           ${d.status === "downloading" || d.status === "paused" ? `<div class="dl-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
@@ -260,19 +279,25 @@
       body.appendChild(back);
     });
   }
-  /* Offline playback: the Rust proxy serves the saved playlist + segments. */
+  /* Offline playback: the Rust proxy serves the saved playlist +
+   * segments. v0.5.5: a downloaded episode no longer depends on
+   * api_details — during the upstream API break that call 401s and
+   * downloaded Play was dead even though every byte was on disk.
+   * Rich details are still used when the API answers quickly (the
+   * online path is unchanged); otherwise the manifest row itself
+   * (title / cover / episode) is enough to play and to navigate
+   * next/previous between downloaded episodes. */
   async function playOffline(d) {
     try {
       await ensureProxyBase();
       const url = `${proxyBase}/dl/${encodeURIComponent(d.id)}/master.m3u8`;
-      // open the details page for context, then hand the local URL to the player
-      const det = await invoke("api_details", { id: String(d.anilistId) }).catch(() => null);
-      if (!det) { toast("Could not load anime details."); return; }
-      openDetails(d.anilistId);
-      setTimeout(() => {
-        if (window.Player?.playOffline) Player.playOffline(det, d, url);
-        else toast("Offline player not ready — try again.");
-      }, 600);
+      const det = await Promise.race([
+        invoke("api_details", { id: String(d.anilistId) }).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
+      const details = det || EpisodeNav.localDetailsFromDownload(d);
+      if (window.Player?.playOffline) Player.playOffline(details, d, url, false, "downloads");
+      else toast("Offline player not ready — try again.");
     } catch (e) {
       toast("Offline playback failed. Try again.");
     }

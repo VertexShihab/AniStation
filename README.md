@@ -4,8 +4,16 @@ Unofficial Windows / Linux desktop app for AniStation — a Tauri v2 (Rust)
 port of the AniStation Android app (v3.5.1). Browse, search and watch anime
 with sub/dub streams, offline downloads and a local account or Google sign-in.
 
-Latest: **v0.5.4** (local-only) — subtitle style redesigned (segmented
-panel), download total + pause/resume, rounded app icon like AniFam's.
+Latest: **v0.5.5** — new UI (AniFam glass sidebar, Seanime-style design,
+light + dark themes, accent colour presets), AniFam in-app update system
+(resume download, SHA-256 verify, installer launch), RVX aspect modes
+(Fit default no-cut, Stretch, Crop labelled, presets; aspect button/A key
+cycle with toast), buffering + stall failover to the next server,
+Next/Previous from downloaded episodes work offline and series end
+starts another series (Auto Next countdown names it), whole-app
+optimization, F11 whole-app fullscreen (F stays player-only).
+v0.5.4 (released) — subtitle style redesigned (segmented panel),
+download total + pause/resume, rounded app icon like AniFam's.
 v0.5.3 (released) — resume bug fixed, saved-server prefetch, ASS tag
 strip, details re-render on close, light-theme placeholder, subtitle
 styles, Auto Next countdown, sleep timer, reverse sort, Watch stats.
@@ -13,7 +21,7 @@ styles, Auto Next countdown, sleep timer, reverse sort, Watch stats.
 ## Download
 
 Get the latest Windows installer (`.exe` / `.msi`) from
-[Releases](https://github.com/VertexShihab/AniStation-Desktop/releases).
+[Releases](https://github.com/VertexShihab/AniStation/releases).
 The app also checks for updates itself (You → Settings → Check for Updates).
 
 ![Home](screenshots/home.png)

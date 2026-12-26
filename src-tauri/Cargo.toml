@@ -1,6 +1,6 @@
 [package]
 name = "anistation-desktop"
-version = "0.5.4"
+version = "0.5.5"
 edition = "2021"
 description = "AniStation — Tauri v2 port of the AniStation Android app (v3.5.1). Home, search, details, episode list and HLS playback via the open.anistation.top API."
 license = "MIT"
@@ -14,7 +14,7 @@ chrono = "0.4"
 p256 = { version = "0.13", features = ["ecdsa"] }
 rand = "0.8"
 sha2 = "0.10"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "http2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

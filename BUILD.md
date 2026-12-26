@@ -28,9 +28,10 @@ from the APK analysis and the verified live API map in `../anistation/`
 | v0.5.2 | 2026-12-03 | Drag works while loading (splash drag); offline auto-retry with backoff 5/10/15/20/30s + live countdown (cold "You're offline" box, warm "Offline — showing saved data" chip, silent retry); refresh / Retry now trigger an immediate attempt without freezing; auto-recovers when the network returns |
 | v0.5.3 | 2026-12-04 | Resume bug fixed (near-end resume no longer fails with bufferAppendError); prefetch warms the saved per-anime server; ASS subtitle tags stripped; episode list re-renders on player close; light-theme cover placeholder fixed; subtitle style settings (size/colour/background/outline); Auto Next 5s countdown with Cancel; sleep timer 15/30/60 min; episode reverse sort (Newest first); Watch stats on the You page; Continue Watching items can be removed |
 | v0.5.4 | 2026-12-04 | Subtitle style redesigned to the compact segmented panel (Size S/M/L/XL bar, colour circles, Outline, Backdrop — old saved styles migrated); download total fixed (was always 0 B / 0%, downloads were never stuck) + per-segment retry + live progress; download pause/resume (segment-granularity); app icon rounded like AniFam's, same hexagon-A artwork |
+| v0.5.5 | 2026-12-26 | New UI: AniFam glass sidebar (208px, collapse to 68px rail, Ctrl+B), Seanime-style design everywhere else, light + dark themes, accent colour presets, details banner page, Seanime player chrome; AniFam in-app update system (redirect check, cache/backoff, resume download, SHA-256 verify, installer launch); RVX aspect modes: Fit (default, no cut) / Stretch / Crop (labelled, edges cut) + preset frames, aspect button + A key cycle with toast; buffering (bigger buffer, stall watchdog, failover to next server, segment prefetch); Next/Previous work from downloaded episodes offline, series end starts another series; whole-app optimization; F11 whole-app fullscreen with size/position restore (F stays player-only) |
 
 Releases live at
-https://github.com/VertexShihab/AniStation-Desktop/releases — v0.5.4 is
+https://github.com/VertexShihab/AniStation/releases — v0.5.5 is
 the latest release.
 Full per-version detail is in git history, not here.
 

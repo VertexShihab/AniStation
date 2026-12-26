@@ -81,8 +81,8 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c7c7cc; }
 .suggest { position: absolute; top: 44px; left: 0; right: 0; z-index: 60;
   background: var(--glass-fill-strong);
   /* unslop-anything-ignore glass-everywhere — functional-layer dropdown, not content glass */
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
   box-shadow: 0 12px 32px var(--shadow); max-height: 320px; overflow-y: auto; }
 .suggest-item { display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; }
@@ -97,30 +97,17 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c7c7cc; }
 .side-nav-btn.active { background: var(--card); color: var(--text); font-weight: 700;
   border-color: var(--line); box-shadow: var(--card-shadow); }
 .nav-ico { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-/* --- sidebar, YouTube Music style: logo at top, nav, a PLAYLISTS-style
- * "My Lists" section, Settings at the bottom. The hamburger collapses
- * it to icon-only: labels, playlists and version hide, icons centre. --- */
-.side-sec { margin-top: 6px; }
-.side-sec-title { font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
-  color: var(--muted); padding: 4px 12px 8px; }
-.side-pl-row { display: flex; align-items: center; gap: 12px; width: 100%; background: transparent;
-  border: 1px solid transparent; color: var(--muted); padding: 9px 12px; border-radius: 12px; font-size: 14px; text-align: left; }
-.side-pl-row:hover { background: var(--card); color: var(--text); }
-.side-pl-row .pl-ico { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.side-pl-row .pl-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-pl-row .pl-count { font-size: 12px; color: var(--muted); }
+/* --- sidebar: logo at top, nav, Settings at the bottom. The
+ * hamburger collapses it to icon-only: labels and version hide,
+ * icons centre. --- */
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
 .side-settings { width: 100%; }
 body.sidebar-collapsed #sidebar { width: 76px; flex: 0 0 76px; padding: 18px 10px; align-items: stretch; }
 body.sidebar-collapsed .side-logo { justify-content: center; padding: 2px 0; }
 body.sidebar-collapsed .side-logo .logo-word,
 body.sidebar-collapsed .side-nav-btn .nav-lbl,
-body.sidebar-collapsed .side-pl-row .pl-lbl,
-body.sidebar-collapsed .side-pl-row .pl-count,
-body.sidebar-collapsed .side-sec,
 body.sidebar-collapsed .side-version { display: none; }
-body.sidebar-collapsed .side-nav-btn,
-body.sidebar-collapsed .side-pl-row { justify-content: center; padding: 11px 0; }
+body.sidebar-collapsed .side-nav-btn { justify-content: center; padding: 11px 0; }
 /* Rail icons (v0.4.3): keep the fixed 22px icon box in the collapsed
  * rail too — the old `width: auto` let the box shrink to the SVG, so
  * icons could sit a hair off the rail's centre line. Every rail icon
@@ -131,8 +118,8 @@ body.sidebar-collapsed .side-nav-btn .nav-ico { width: 22px; }
 #main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 26px 60px; overflow-x: hidden; }
 #appbar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 12px;
   padding: 12px 0; background: var(--glass-fill);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4); }
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25); }
 #appbarTitle { font-size: 17px; font-weight: 700; }
 .icon-btn { background: var(--card); color: var(--text); border: 1px solid var(--line);
   width: 34px; height: 34px; border-radius: 50%;
@@ -183,8 +170,8 @@ html[data-theme="light"] .btn:hover { filter: brightness(0.96); }
 .empty-title { font-size: 22px; font-weight: 800; color: var(--text); margin-bottom: 10px; }
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
   background: var(--glass-fill-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); padding: 10px 18px; border-radius: 20px; z-index: 300; font-size: 14px;
   box-shadow: 0 8px 24px var(--shadow); max-width: 80vw; text-align: center; }
 
@@ -271,8 +258,8 @@ html[data-theme="light"] .btn:hover { filter: brightness(0.96); }
 .yt-short-thumb .cw-kebab { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
   border: 1px solid var(--line); background: var(--glass-fill-strong); color: var(--text);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   opacity: 0; transition: opacity .15s ease; z-index: 2; cursor: pointer; }
 .yt-short:hover .cw-kebab, .yt-short:focus-within .cw-kebab { opacity: 1; }
 .yt-short-thumb .cw-kebab svg { width: 16px; height: 16px; }
@@ -283,8 +270,8 @@ html[data-theme="light"] .btn:hover { filter: brightness(0.96); }
   border: 1px solid var(--line); background: var(--glass-fill-strong); color: var(--text);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   opacity: 0; transition: opacity .18s ease; z-index: 2;
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4); }
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25); }
 .yt-shelf-wrap:hover .yt-shelf-btn { opacity: 1; }
 .yt-shelf-btn.left { left: 2px; }
 .yt-shelf-btn.right { right: 2px; }
@@ -381,8 +368,8 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .ep-range-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 260;
   min-width: 150px; max-height: 320px; overflow-y: auto;
   background: var(--glass-fill-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 12px 32px var(--shadow); padding: 4px; }
 .ep-range-item { display: block; width: 100%; text-align: left;
@@ -482,8 +469,8 @@ html[data-theme="light"] #dDesc { color: #3a3a3c; }
 .kebab { background: none; border: none; color: var(--muted); padding: 6px 10px;
   display: inline-flex; align-items: center; justify-content: center; }
 .menu-pop { position: fixed; z-index: 250; background: var(--glass-fill-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 12px 32px var(--shadow); overflow: hidden; min-width: 200px; }
 .menu-pop button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
@@ -761,8 +748,8 @@ input[type="range"].slider { width: 180px; accent-color: var(--red); }
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 280;
   display: flex; align-items: center; justify-content: center; }
 .sheet { background: var(--glass-fill-strong); color: var(--text);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 20px; padding: 22px 22px 28px;
   width: 100%; max-width: 520px; max-height: 86vh; overflow-y: auto;
   box-shadow: 0 24px 60px var(--shadow); }
@@ -781,7 +768,6 @@ input[type="range"].slider { width: 180px; accent-color: var(--red); }
 .sec-head svg { width: 20px; height: 20px; flex: none; }
 .sec-more svg { width: 16px; height: 16px; }
 .nav-ico svg { width: 20px; height: 20px; }
-.pl-ico svg { width: 18px; height: 18px; }
 .you-row .ico svg { width: 19px; height: 19px; }
 .you-row .chev svg { width: 16px; height: 16px; }
 .info-card .ic svg { width: 20px; height: 20px; }
@@ -1071,8 +1057,8 @@ body.player-mode .tb-brand { pointer-events: none; }
   opacity: 0; transition: opacity .2s ease; }
 .confirm-overlay.show { opacity: 1; }
 .confirm-card { background: var(--glass-fill-strong); color: var(--text);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 1px solid var(--line); border-radius: 20px;
   padding: 28px 30px; text-align: center; max-width: 420px; width: calc(100% - 40px);
   transform: scale(.92); transition: transform .2s ease; }
@@ -1097,8 +1083,11 @@ body.player-mode .tb-brand { pointer-events: none; }
 .player-popup-card { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .player-popup-card #playerWrap { width: 100%; max-height: 100%; max-width: 100%;
   border-radius: 0; box-shadow: none; }
-/* VLC-style aspect ratios: the wrap's box changes, video letterboxes. */
-#playerWrap[data-aspect="16:10"] { aspect-ratio: 16/10; }
+/* Aspect modes (v0.5.5): Fit/Stretch/Crop keep the 16:10 popup box;
+ * preset frames change the wrap box. Fullscreen video sizing lives
+ * in player.css (loaded after this file, so it wins). */
+#playerWrap[data-aspect="fit"], #playerWrap[data-aspect="stretch"],
+#playerWrap[data-aspect="crop"], #playerWrap[data-aspect="16:10"] { aspect-ratio: 16/10; }
 #playerWrap[data-aspect="16:9"] { aspect-ratio: 16/9; }
 #playerWrap[data-aspect="4:3"] { aspect-ratio: 4/3; }
 #playerWrap[data-aspect="21:9"] { aspect-ratio: 21/9; }
@@ -1152,3 +1141,509 @@ html[data-theme="light"] .sub-preview img {
   }
   #toast { background: var(--card); }
 }
+
+/* ---------- perf round: off-screen rendering skip ----------
+ * Long lists (episode rows, My List grid, shelves, schedule,
+ * downloads, history) used to lay out + paint every card up front.
+ * content-visibility lets the browser skip off-screen cards until
+ * they approach the viewport; contain-intrinsic-size reserves their
+ * space so the scrollbar stays honest (the `auto` keyword makes it
+ * remember each card's real size after first render). No visual
+ * change: on-screen cards render exactly as before. */
+.ep-row { content-visibility: auto; contain-intrinsic-size: auto 68px; }
+.card { content-visibility: auto; contain-intrinsic-size: auto 285px; }
+.yt-short { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+.yt-card { content-visibility: auto; contain-intrinsic-size: auto 280px; }
+.tl-item { content-visibility: auto; contain-intrinsic-size: auto 150px; }
+.dl-row { content-visibility: auto; contain-intrinsic-size: auto 122px; }
+.history-row { content-visibility: auto; contain-intrinsic-size: auto 156px; }
+
+/* ================================================================
+   Seanime port (v0.5.5 local, 2026-12-26) — user approved:
+   sidebar from AniFam, everything else from Seanime + better,
+   BOTH light and dark themes stay. Values measured in
+   seanime-analysis/ANALYSIS.md + seanime-mockups/ANIFAM-SIDEBAR.md,
+   recreated in AniStation's own CSS (no code copied, GPL).
+   This layer loads last in styles.css and wins over the v0.4.0
+   system above; player chrome overrides live in player.css.
+   ================================================================ */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 500;
+  font-display: swap; src: url("assets/fonts/inter-500.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600;
+  font-display: swap; src: url("assets/fonts/inter-600.ttf") format("truetype"); }
+:root {
+  --bg: #070707; --surface: #0b0b0b; --bg2: #0b0b0b;
+  --paper: #0b0b0b; --paper2: #0d0d0d;
+  --card: #0d0d0d; --card2: #171717;
+  --text: #d1d1d1; --text-strong: #f2f2f2;
+  --muted: rgba(255,255,255,.55); --faint: rgba(255,255,255,.4);
+  --line: rgba(255,255,255,.1);
+  --subtle: rgba(255,255,255,.06); --subtle2: rgba(255,255,255,.09);
+  /* One red family (JJK preset): badge/active/logo/body unified. */
+  --accent: #8c1d1d; --accent-hover: #a32424; --accent-text: #e08a8a;
+  --accent-soft: rgba(140,29,29,.22); --accent-on: #fff;
+  --red: #a32424; --pink: #e08a8a; --danger: #c93a3a;
+  --green: #1d975a; --amber: #c17e21;
+  --pill: #f2f2f2; --pill-text: #111; --pill-dark: #171717;
+  --shadow: rgba(0,0,0,.55); --card-shadow: none;
+  --glass-fill: rgba(11,11,11,.72); --glass-fill-strong: rgba(11,11,11,.88);
+  --body-veil: rgba(7,7,7,.9);
+  --r-ctl: 8px; --r-box: 12px; --r-media: 4px;
+  --ease-out: cubic-bezier(.2,.8,.2,1);
+}
+html[data-theme="light"] {
+  /* Designed light tokens (Seanime has no light theme) — mockup
+     round-1 values, Seanime spacing/radius/type kept. */
+  --bg: #f4f4f2; --surface: #ffffff; --bg2: #ffffff;
+  --paper: #ffffff; --paper2: #ececea;
+  --card: #ffffff; --card2: #ececea;
+  --text: #26262a; --text-strong: #141417;
+  --muted: rgba(20,20,23,.62); --faint: rgba(20,20,23,.45);
+  --line: rgba(20,20,23,.1);
+  --subtle: rgba(20,20,23,.05); --subtle2: rgba(20,20,23,.08);
+  --accent: #8c1d1d; --accent-hover: #a32424; --accent-on: #fff;
+  --accent-text: #9c2424; --accent-soft: rgba(140,29,29,.1);
+  --red: #9c2424; --danger: #b3261e; --green: #177a49; --amber: #9a650f;
+  --pill: #141417; --pill-text: #fff; --pill-dark: #ececea;
+  --shadow: rgba(20,20,23,.14);
+  --card-shadow: 0 1px 2px rgba(20,20,23,.05), 0 8px 24px rgba(20,20,23,.06);
+  --glass-fill: rgba(255,255,255,.72); --glass-fill-strong: rgba(255,255,255,.9);
+  --body-veil: rgba(244,244,242,.93);
+}
+/* Accent presets (Seanime theme-bank pairs; default JJK red above).
+   Picked in Settings > Appearance, stored as settings.accent,
+   applied as html[data-accent]. */
+html[data-accent="rainforest"] { --accent: #1d975a; --accent-hover: #23b068; --accent-text: #6fd3a1; --accent-soft: rgba(29,151,90,.18); --red: #23b068; }
+html[data-theme="light"][data-accent="rainforest"] { --accent-text: #146c40; --accent-soft: rgba(29,151,90,.12); --red: #146c40; }
+html[data-accent="desert"] { --accent: #c08b57; --accent-hover: #cfa06e; --accent-text: #e3c39c; --accent-soft: rgba(192,139,87,.2); --red: #cfa06e; --accent-on: #1a1208; }
+html[data-theme="light"][data-accent="desert"] { --accent-text: #8a5f30; --accent-soft: rgba(192,139,87,.14); --red: #8a5f30; }
+html[data-accent="sun"] { --accent: #c17e21; --accent-hover: #d6932f; --accent-text: #eec27f; --accent-soft: rgba(193,126,33,.2); --red: #d6932f; --accent-on: #1a1206; }
+html[data-theme="light"][data-accent="sun"] { --accent-text: #8f5c12; --accent-soft: rgba(193,126,33,.14); --red: #8f5c12; }
+html[data-accent="pink"] { --accent: #c94f7c; --accent-hover: #d96a93; --accent-text: #f2a9c4; --accent-soft: rgba(201,79,124,.2); --red: #d96a93; }
+html[data-theme="light"][data-accent="pink"] { --accent-text: #a83a63; --accent-soft: rgba(201,79,124,.12); --red: #a83a63; }
+html[data-accent="midnight"] { --accent: #2f5fb3; --accent-hover: #3f74cf; --accent-text: #9dbdea; --accent-soft: rgba(47,95,179,.22); --red: #3f74cf; }
+html[data-theme="light"][data-accent="midnight"] { --accent-text: #24508f; --accent-soft: rgba(47,95,179,.12); --red: #24508f; }
+
+html, body { font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 14px; font-weight: 500; background: var(--bg); color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent-hover); }
+::-webkit-scrollbar { height: 10px; width: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 5px;
+  border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); background-clip: padding-box; }
+html[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(20,20,23,.22); background-clip: padding-box; }
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(20,20,23,.34); background-clip: padding-box; }
+
+/* --- AniFam backdrop: blurred poster art whole window + scrim --- */
+#bgArt { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  background: linear-gradient(105deg, #14091a, #370916 55%, #140e35); }
+#bgArtImg { width: 100%; height: 100%; object-fit: cover; display: block;
+  filter: blur(90px) saturate(1.35) brightness(.5); transform: scale(1.25);
+  opacity: 0; transition: opacity .6s ease; }
+#bgArtImg.on { opacity: 1; }
+#bgScrim { position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 0%, transparent 40%, rgba(0,0,0,.35) 100%),
+    linear-gradient(180deg, rgba(0,0,0,.12), rgba(0,0,0,.55)); }
+html[data-theme="light"] #bgArt { background: #f6f4f8; }
+html[data-theme="light"] #bgArtImg { filter: blur(90px) saturate(1.2) brightness(1.05); }
+html[data-theme="light"] #bgScrim { background: rgba(246,244,248,.831); }
+#titlebar, #shell { position: relative; z-index: 1; }
+#splash { background: #070707; }
+.splash-name { font-family: "Inter", sans-serif; font-weight: 700; letter-spacing: -.4px; }
+
+/* --- titlebar: AniStation's, restyled; 56px to align sidebar brand --- */
+#titlebar { flex-basis: 56px; height: 56px; min-height: 56px; max-height: 56px;
+  background: var(--body-veil); border-bottom: 1px solid var(--line);
+  padding-left: 14px; backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25); }
+.tb-brand { margin-right: 28px; }
+.tb-brand .logo-img { width: 30px; height: 30px; border-radius: 8px; }
+.tb-brand .logo-word { font-size: 16px; font-weight: 700; letter-spacing: -.4px; color: var(--text-strong); }
+.tb-btn { color: var(--muted); border-radius: var(--r-ctl); }
+.tb-btn:hover { background: var(--subtle2); color: var(--text-strong); }
+html[data-theme="light"] .tb-btn:hover { background: var(--subtle2); }
+.tb-search.open { border-radius: var(--r-box); background: var(--paper2); }
+.tb-search.open:focus-within { border-color: var(--accent-hover); }
+.tb-avatar { background: var(--card2); color: var(--muted); }
+.win-btn { color: var(--muted); }
+.win-btn:hover { background: var(--subtle2); color: var(--text-strong); }
+html[data-theme="light"] .win-btn:hover { background: var(--subtle2); color: var(--text-strong); }
+#winClose:hover { background: #e81123; color: #fff; }
+body.player-mode #titlebar { background: rgba(0,0,0,.9); border-bottom-color: rgba(255,255,255,.1); }
+body.player-mode .tb-brand .logo-word { color: #f2f2f2; }
+body.player-mode .win-btn { color: rgba(255,255,255,.55); }
+body.player-mode .win-btn:hover { background: rgba(255,255,255,.14); color: #fff; }
+body.player-mode #winClose:hover { background: #e81123; }
+
+/* --- AniFam sidebar over the backdrop --- */
+#sidebar { width: 208px; flex: 0 0 208px; padding: 0 12px; gap: 0;
+  background: rgba(0,0,0,.28); border-right: none;
+  transition: width 240ms var(--ease-out), flex-basis 240ms var(--ease-out), padding 240ms var(--ease-out); }
+html[data-theme="light"] #sidebar { background: rgba(255,255,255,.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+  border-right: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.03), transparent 160px); }
+.side-brand { height: 56px; flex: 0 0 56px; display: flex; align-items: center;
+  gap: 10px; padding: 0 8px; cursor: pointer; }
+.side-brand .logo-img { width: 30px; height: 30px; border-radius: 8px; }
+.side-brand .brand-word { font-size: 16px; font-weight: 700; letter-spacing: -.4px;
+  color: var(--text-strong); white-space: nowrap; }
+#sideNav { gap: 2px; padding: 16px 0 8px; }
+.side-nav-btn { height: 42px; padding: 0 11px; gap: 11px; border: none;
+  border-radius: 11px; font-size: 15px; font-weight: 500; color: #b2acba;
+  transition: background 98ms cubic-bezier(.215,.61,.355,1), color 98ms cubic-bezier(.215,.61,.355,1); }
+.side-nav-btn .nav-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-nav-btn:hover { background: rgba(255,255,255,.05); color: #f2f0f5; }
+.side-nav-btn.active { background: rgba(255,255,255,.1); color: #f2f0f5; font-weight: 600;
+  border: none; box-shadow: none; }
+html[data-theme="light"] .side-nav-btn { color: #6b6b78; border-radius: 12px; }
+html[data-theme="light"] .side-nav-btn:hover { background: rgba(20,20,23,.08); color: var(--text-strong); }
+html[data-theme="light"] .side-nav-btn.active { background: rgba(255,255,255,.85);
+  color: var(--accent-text); font-weight: 600;
+  box-shadow: 0 1px 6px rgba(20,10,25,.12), inset 0 1px 0 rgba(255,255,255,.9); }
+.nav-ico { width: 19px; height: 19px; }
+.nav-ico svg { width: 19px; height: 19px; }
+html[data-theme="light"] .nav-ico, html[data-theme="light"] .nav-ico svg { width: 20px; height: 20px; }
+.nav-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: var(--accent-hover); color: #fff; font-size: 10px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.side-foot { margin-top: auto; gap: 2px; padding: 12px 0 16px; }
+.side-foot .side-nav-btn { font-weight: 600; }
+.side-version { color: var(--faint); font-size: 11px; padding: 6px 11px 0; }
+/* Collapsed 68px rail (AniFam) */
+body.sidebar-collapsed #sidebar { width: 68px; flex: 0 0 68px; padding: 0; align-items: center; }
+body.sidebar-collapsed .side-brand { justify-content: center; padding: 0; }
+body.sidebar-collapsed .side-brand .brand-word,
+body.sidebar-collapsed .side-nav-btn .nav-lbl,
+body.sidebar-collapsed .side-version { display: none; }
+body.sidebar-collapsed #sideNav { align-items: center; gap: 6px; }
+body.sidebar-collapsed .side-nav-btn { width: 44px; height: 42px; padding: 0;
+  justify-content: center; position: relative; }
+body.sidebar-collapsed .nav-badge { position: absolute; top: 2px; right: 2px; }
+body.sidebar-collapsed .side-foot { align-items: center; }
+body.sidebar-collapsed .side-nav-btn .nav-ico { width: 19px; }
+
+/* --- main column: near-opaque Seanime paper over backdrop --- */
+#main { background: var(--body-veil); padding: 0 32px 64px; }
+#appbar { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
+  padding: 14px 0 4px; }
+#appbarTitle { font-size: 15px; font-weight: 600; color: var(--text-strong); }
+.view h2 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; color: var(--text-strong);
+  margin: 10px 0 16px; }
+
+/* --- components (Seanime recipes) --- */
+.btn { background: var(--card2); color: var(--text); border: 1px solid var(--line);
+  height: 40px; padding: 0 16px; border-radius: var(--r-ctl); font-size: 14px; font-weight: 600;
+  transition: background .15s ease, transform .15s ease, filter .15s ease; }
+.btn:hover { background: var(--subtle2); filter: none; }
+html[data-theme="light"] .btn:hover { background: var(--paper2); filter: none; }
+.btn:active { transform: scale(.98); }
+.btn.pill.white { background: var(--accent); color: var(--accent-on); font-weight: 600; }
+.btn.pill.white:hover { background: var(--accent-hover); }
+.btn.pill.danger { background: var(--danger); }
+.btn.small { height: 34px; padding: 0 12px; font-size: 13px; }
+.btn.block { height: 44px; }
+.chip { background: var(--subtle); color: var(--muted); border: 1px solid transparent;
+  height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  display: inline-flex; align-items: center; transition: background .15s ease, color .15s ease; }
+.chip:hover { background: var(--subtle2); color: var(--text-strong); }
+.chip.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600;
+  border-color: transparent; }
+.tab { background: transparent; color: var(--muted); border: none; height: 40px;
+  padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 500; }
+.tab:hover { color: var(--text-strong); background: var(--subtle); }
+.tab.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+select, input, textarea { background: var(--paper2); border-radius: var(--r-box); }
+.field input, .field select, .field textarea { background: var(--paper2); border-radius: var(--r-box);
+  height: 42px; }
+.field textarea { height: auto; }
+.set-row select, .filter-row select, .filter-row input, .you-row select {
+  background: var(--paper2); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--r-ctl); padding: 7px 9px; font-size: 13px; }
+.suggest { border-radius: var(--r-box); background: var(--glass-fill-strong); }
+.suggest-item:hover { background: var(--subtle2); }
+.suggest-item img { border-radius: var(--r-media); }
+.error { border-radius: var(--r-box); }
+.offline-chip { border-radius: 999px; }
+.icon-btn { background: var(--card2); border-radius: var(--r-ctl); }
+.icon-btn:hover { background: var(--subtle2); }
+.link-btn { color: var(--muted); font-weight: 500; }
+.link-btn:hover { color: var(--accent-text); }
+.empty-title { color: var(--text-strong); letter-spacing: -.02em; }
+.skeleton { border-radius: var(--r-ctl); background: linear-gradient(90deg, var(--card) 25%, var(--card2) 50%, var(--card) 75%);
+  background-size: 200% 100%; }
+/* Toasts top-right (Seanime sonner), r12 */
+#toast { bottom: auto; top: 68px; left: auto; right: 20px; transform: none;
+  background: var(--glass-fill-strong); border-radius: var(--r-box);
+  padding: 12px 16px; font-size: 14px; font-weight: 500; color: var(--text-strong);
+  box-shadow: 0 12px 32px var(--shadow); max-width: 380px; text-align: left;
+  animation: toastIn .2s var(--ease-out); }
+@keyframes toastIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+/* Sheets / modals / menus */
+.sheet { border-radius: 16px; background: var(--glass-fill-strong); }
+.sheet-overlay .sheet { border-radius: 16px; }
+.sheet-title { font-size: 18px; font-weight: 700; color: var(--text-strong); letter-spacing: -.01em; }
+.sheet-anime img { border-radius: var(--r-media); }
+.mini-pill { background: var(--subtle); border-color: transparent; border-radius: 999px;
+  height: 32px; padding: 0 13px; font-weight: 500; color: var(--muted);
+  display: inline-flex; align-items: center; }
+.mini-pill:hover { background: var(--subtle2); color: var(--text-strong); }
+.mini-pill.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.menu-pop { border-radius: var(--r-box); background: var(--glass-fill-strong); min-width: 220px; padding: 4px; }
+.menu-pop button { padding: 9px 12px; border-radius: var(--r-ctl); font-weight: 500; }
+.menu-pop button:hover { background: var(--subtle2); }
+.status-row { border-radius: var(--r-ctl); }
+.status-check { color: var(--accent-text); }
+.confirm-card { border-radius: 16px; }
+.switch .sl { background: var(--card2); }
+.switch input:checked + .sl { background: var(--accent); }
+input[type="range"].slider { accent-color: var(--accent-hover); }
+.swatch.active { border-color: var(--accent-hover); }
+.ss-seg, .ss-dots { background: var(--paper2); border-radius: var(--r-box); }
+.ss-seg-btn.on { background: var(--accent); color: var(--accent-on); }
+.ss-dot.on { border-color: var(--accent-hover); box-shadow: 0 0 0 2px var(--paper2), 0 0 0 4px var(--accent-hover); }
+
+/* --- home hero (Seanime dynamic header, AniStation data) --- */
+.home-hero { position: relative; height: 400px; border-radius: 16px; overflow: hidden;
+  margin: 6px 0 8px; cursor: pointer; background: var(--paper2); isolation: isolate; }
+.home-hero img.hero-art { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: center 28%; }
+.home-hero::after { content: ""; position: absolute; inset: 0; z-index: 1;
+  background: linear-gradient(90deg, rgba(7,7,7,.88) 0%, rgba(7,7,7,.55) 42%, transparent 72%),
+    linear-gradient(0deg, rgba(7,7,7,.82), transparent 46%); }
+html[data-theme="light"] .home-hero::after {
+  background: linear-gradient(90deg, rgba(244,244,242,.94) 0%, rgba(244,244,242,.62) 42%, transparent 72%),
+    linear-gradient(0deg, rgba(244,244,242,.88), transparent 46%); }
+.hero-body { position: absolute; z-index: 2; left: 36px; bottom: 34px; max-width: 560px; }
+.hero-kicker { font-size: 11px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase;
+  color: var(--accent-text); margin-bottom: 10px; }
+.hero-title { font-size: 40px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05;
+  color: var(--text-strong); text-wrap: balance; }
+.hero-meta { display: flex; align-items: center; gap: 12px; margin-top: 12px;
+  font-size: 14px; color: var(--muted); font-weight: 500; }
+.hero-meta .score { color: var(--green); font-weight: 700; display: inline-flex; gap: 4px; align-items: center; }
+.hero-meta .score svg { width: 14px; height: 14px; }
+.hero-actions { display: flex; gap: 10px; margin-top: 20px; }
+.hero-actions .btn { height: 44px; padding: 0 22px; font-size: 15px; }
+.hero-actions .btn.ghost { background: rgba(255,255,255,.12); color: #fff; border-color: transparent;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+html[data-theme="light"] .hero-actions .btn.ghost { background: rgba(255,255,255,.65); color: var(--text-strong); }
+
+/* --- shelves + poster cards (Seanime) --- */
+.sec-head { font-size: 24px; margin: 30px 0 14px; }
+.sec-head .sec-title { font-size: 24px; font-weight: 700; letter-spacing: -.02em; color: var(--text-strong); }
+.sec-head .sec-count { background: var(--subtle); border: none; color: var(--muted); border-radius: 999px; }
+.sec-head .sec-more { background: transparent; border: none; color: var(--muted); box-shadow: none;
+  font-weight: 600; border-radius: var(--r-ctl); }
+.sec-head .sec-more:hover { background: var(--subtle); color: var(--text-strong); }
+.cards { gap: 16px; }
+.cards.grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 22px 16px; }
+.card { flex-basis: 168px; }
+.card img { height: auto; aspect-ratio: 3/4; border-radius: var(--r-ctl); }
+.card:hover img { outline: none; }
+.card .t { font-size: 14px; font-weight: 600; color: var(--text); margin-top: 8px; }
+.card .s { font-size: 13px; color: var(--muted); }
+.card .score { color: var(--green); font-weight: 600; }
+.card .pill-format, .card .pill-year, .card .pill-airing { top: auto; border-radius: var(--r-media);
+  font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 3px 6px; }
+.card .pill-airing { top: 8px; left: 8px; background: var(--green); }
+.card .pill-format { left: 8px; bottom: auto; top: calc(100% - 58px); background: rgba(0,0,0,.72); color: #fff; }
+.card .pill-year { left: auto; right: 8px; top: calc(100% - 58px); background: rgba(0,0,0,.72); }
+.yt-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 24px 16px; }
+.yt-thumb { border-radius: var(--r-ctl); }
+.yt-card:hover .yt-thumb img { transform: none; }
+.yt-dur, .yt-air, .yt-rank { border-radius: var(--r-media); }
+.yt-air { background: var(--green); }
+.yt-prog { height: 4px; background: rgba(255,255,255,.25); }
+.yt-prog i { background: var(--accent-hover); }
+.yt-avatar { display: none; }
+.yt-row { margin-top: 8px; }
+.yt-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.yt-meta { font-size: 13px; color: var(--muted); }
+.yt-meta .yt-score { color: var(--green); font-weight: 600; }
+.yt-shelf { gap: 16px; padding: 4px 2px 14px; }
+.yt-short { flex-basis: 176px; width: 176px; position: relative; }
+.yt-short-thumb { aspect-ratio: 3/4; border-radius: var(--r-ctl); }
+.yt-short:hover .yt-short-thumb img { transform: none; }
+.yt-short .yt-title { margin-top: 8px; }
+/* Seanime hover popup: card lifts, Watch button fades in (150ms) */
+.card, .yt-short { transition: transform .15s ease-in-out; }
+.card:hover, .yt-short:hover { transform: translateY(-3px); }
+.hover-watch { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3;
+  height: 36px; border: none; border-radius: var(--r-ctl); cursor: pointer;
+  background: var(--accent); color: var(--accent-on); font-size: 14px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  opacity: 0; transform: translateY(4px); pointer-events: none;
+  transition: opacity .15s ease-in-out, transform .15s ease-in-out, background .15s ease; }
+.hover-watch svg { width: 15px; height: 15px; }
+.hover-watch:hover { background: var(--accent-hover); }
+.card:hover .hover-watch, .yt-short:hover .hover-watch,
+.card:focus-within .hover-watch, .yt-short:focus-within .hover-watch {
+  opacity: 1; transform: none; pointer-events: auto; }
+.card .hover-watch { bottom: auto; top: calc(100% - 96px); }
+.yt-short-thumb .cw-kebab { border-radius: var(--r-ctl); background: rgba(0,0,0,.55);
+  border-color: transparent; color: #fff; }
+.yt-shelf-btn { top: 96px; border-radius: var(--r-ctl); background: var(--glass-fill-strong); }
+.yt-shelf-btn:hover { background: var(--card2); }
+/* Continue Watching: Seanime landscape 2:1 cards + 4px progress */
+.cw-card { flex: 0 0 300px; width: 300px; cursor: pointer; position: relative;
+  transition: transform .15s ease-in-out; }
+.cw-card:hover { transform: translateY(-3px); }
+.cw-thumb { position: relative; aspect-ratio: 2/1; border-radius: var(--r-ctl);
+  overflow: hidden; background: var(--card); }
+.cw-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; display: block; }
+.cw-thumb .yt-prog { position: absolute; left: 0; right: 0; bottom: 0; }
+.cw-thumb .cw-kebab { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-ctl);
+  border: none; background: rgba(0,0,0,.55); color: #fff; opacity: 0;
+  transition: opacity .15s ease; z-index: 2; cursor: pointer; }
+.cw-card:hover .cw-kebab, .cw-card:focus-within .cw-kebab { opacity: 1; }
+.cw-thumb .cw-kebab svg { width: 16px; height: 16px; }
+.cw-card .yt-title { margin-top: 8px; }
+.cw-card:hover .hover-watch, .cw-card:focus-within .hover-watch {
+  opacity: 1; transform: none; pointer-events: auto; }
+
+/* --- details: Seanime banner + poster + title --- */
+#view-details { position: relative; }
+#dBanner { position: relative; height: 480px; margin: -14px -32px 0; overflow: hidden;
+  background: var(--paper2); }
+#dBannerImg { width: 100%; height: 100%; object-fit: cover; object-position: center 26%; display: block; }
+#dBanner::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(0deg, var(--bg) 2%, transparent 55%),
+    linear-gradient(90deg, rgba(7,7,7,.55), transparent 55%); }
+html[data-theme="light"] #dBanner::after {
+  background: linear-gradient(0deg, var(--bg) 2%, transparent 55%),
+    linear-gradient(90deg, rgba(244,244,242,.5), transparent 55%); }
+.details-head { position: relative; z-index: 2; gap: 28px; margin: -150px 0 0; align-items: flex-end; }
+#dCover { width: 270px; height: 360px; flex-basis: 270px; border-radius: var(--r-ctl);
+  border: none; box-shadow: 0 18px 44px rgba(0,0,0,.5); }
+.details-head-info { padding-bottom: 6px; }
+.details-head-info h1 { font-size: 32px; font-weight: 700; letter-spacing: -.02em;
+  color: var(--text-strong); line-height: 1.12; }
+.meta { font-size: 14px; color: var(--muted); font-weight: 500; }
+.meta-score { color: var(--green); font-weight: 700; }
+.meta-score svg { color: var(--green); }
+#dDescWrap { max-width: 860px; margin-top: 20px; }
+#dDesc { font-size: 14px; line-height: 1.65; color: var(--text); }
+html[data-theme="light"] #dDesc { color: var(--text); }
+.details-actions { margin-top: 18px; }
+.details-actions .btn { height: 44px; padding: 0 20px; font-size: 15px; }
+.airing { color: var(--green); font-weight: 600; }
+.genres { gap: 8px; margin: 14px 0 4px; }
+.genre { background: var(--subtle); border: none; color: var(--muted); border-radius: 999px;
+  padding: 5px 12px; font-size: 12px; font-weight: 600; }
+.details-tabs { margin: 22px 0 14px; gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.sec h3 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--text-strong); }
+.links a { color: var(--muted); font-weight: 500; }
+.links a:hover { color: var(--accent-text); }
+
+/* --- episodes: compact AniStation density, Seanime tokens --- */
+.ep-list { gap: 10px 14px; margin-top: 18px; }
+.ep-row { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-box);
+  min-height: 64px; padding: 8px 14px 8px 8px; }
+.ep-row:hover, .ep-row:focus-visible { background: var(--paper2); }
+.ep-row-thumb { width: 64px; height: 48px; border-radius: var(--r-media); }
+.ep-row.watched .ep-row-thumb img { opacity: .35; }
+.ep-row-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.ep-row.watched .ep-row-title { color: var(--muted); }
+.ep-row-meta { color: var(--muted); }
+.ep-row-play { border-color: var(--line); color: var(--muted); }
+.ep-row:hover .ep-row-play, .ep-row:focus-visible .ep-row-play {
+  border-color: var(--accent-hover); color: var(--accent-text); background: var(--accent-soft); }
+.ep-row .ep-prog { height: 4px; background: var(--subtle2); }
+.ep-row .ep-prog i { background: var(--accent-hover); }
+.ep-list-title { font-size: 20px; font-weight: 700; color: var(--text-strong); letter-spacing: -.01em; }
+.ep-search { background: var(--paper2); border-radius: var(--r-box); height: 40px; padding: 0 12px; }
+.ep-search:focus-within { border-color: var(--accent-hover); }
+.range-btn, .sort-btn { background: var(--paper2); border-radius: var(--r-ctl); height: 40px;
+  padding: 0 14px; font-weight: 600; }
+.range-btn:hover, .sort-btn:hover { background: var(--subtle2); }
+.sort-btn.active { background: var(--accent-soft); color: var(--accent-text); }
+.sort-btn.active svg { color: var(--accent-text); }
+.ep-range-menu { border-radius: var(--r-box); background: var(--glass-fill-strong); padding: 4px; }
+.ep-range-item { border-radius: var(--r-ctl); font-weight: 500; }
+.ep-range-item:hover, .ep-range-item:focus-visible, .ep-range-item.active { background: var(--subtle2); }
+.ep-range-item.active { color: var(--accent-text); }
+
+/* --- schedule / search / lists / downloads / history --- */
+.timeline { border-left-color: var(--line); }
+.tl-item::before { background: var(--bg); border-color: var(--faint); }
+.tl-item.now::before { background: var(--green); border-color: var(--green); }
+.tl-time { font-size: 17px; font-weight: 700; color: var(--text-strong); }
+.tl-card { background: var(--paper); border-radius: var(--r-box); }
+.tl-card:hover { background: var(--paper2); }
+.tl-card img { border-radius: var(--r-media); }
+.tl-card .tl-title { font-weight: 600; color: var(--text); }
+.pill-f { border-radius: var(--r-media); background: rgba(0,0,0,.72); color: #fff; }
+html[data-theme="light"] .pill-f { background: var(--text-strong); color: #fff; }
+.pill-y { border-radius: var(--r-media); background: var(--subtle); color: var(--muted); }
+.filter-bar { background: var(--paper); border-radius: var(--r-box); padding: 16px; }
+.pager button { background: var(--paper2); border-radius: var(--r-ctl); height: 38px;
+  padding: 0 16px; font-weight: 600; }
+.pager button:hover { background: var(--subtle2); }
+.dl-row, .history-row { background: var(--paper); border-radius: var(--r-box); }
+.dl-row:hover, .history-row:hover { background: var(--paper2); }
+.dl-row img, .history-row img { border-radius: var(--r-media); }
+.dl-row .dl-title, .history-row .h-title { font-weight: 600; color: var(--text); }
+.dl-row .dl-prog { height: 4px; background: var(--subtle2); }
+.dl-row .dl-prog i { background: var(--accent-hover); }
+.history-row .h-prog { background: var(--subtle2); }
+.history-row .h-prog i { background: var(--accent-hover); }
+.info-card { background: var(--paper); border-radius: var(--r-box); }
+.info-card:hover { background: var(--paper2); }
+
+/* --- You / settings: centred columns, Seanime cards/rows --- */
+#view-you, #view-sub { max-width: 860px; margin: 0 auto; width: 100%; }
+.you-name { font-size: 24px; font-weight: 700; letter-spacing: -.02em; color: var(--text-strong); }
+.you-sec-title { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--faint); }
+.you-card, .sub-card { background: var(--paper); border-radius: var(--r-box); }
+.you-row { padding: 13px 16px; font-size: 14px; font-weight: 500; }
+.you-row:hover { background: var(--paper2); }
+.you-row .val { color: var(--muted); }
+.you-row.danger { color: var(--danger); }
+.sub-card h3 { font-size: 16px; font-weight: 700; color: var(--text-strong); }
+.set-row .s-lbl { font-size: 14px; font-weight: 500; color: var(--text); }
+.seg-toggle { background: var(--paper2); border-radius: var(--r-box); padding: 3px; }
+.seg-toggle button { border-radius: var(--r-ctl); height: 34px; font-weight: 500; color: var(--muted); }
+.seg-toggle button.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.sub-preview { border-radius: var(--r-box); }
+.about-logo .name { letter-spacing: -.02em; color: var(--text-strong); }
+.storage-bar .seg-used { background: var(--accent-hover); }
+.storage-bar .seg-free { background: var(--green); }
+/* Accent preset picker (Settings) */
+.accent-row { display: flex; align-items: center; gap: 10px; padding: 13px 16px; }
+.accent-row .lbl { flex: 1; font-size: 14px; font-weight: 500; }
+.accent-dots { display: flex; gap: 8px; }
+.accent-dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent;
+  cursor: pointer; padding: 0; transition: transform .15s ease; }
+.accent-dot:hover { transform: scale(1.12); }
+.accent-dot.active { border-color: var(--text-strong); box-shadow: 0 0 0 2px var(--paper); }
+
+/* --- auth: Seanime tokens over backdrop --- */
+#authScreen { background: transparent; }
+.auth-card { background: var(--glass-fill-strong); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: 0 24px 60px var(--shadow);
+  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  margin: 24px 16px; }
+.auth-name { letter-spacing: -.02em; color: var(--text-strong); }
+#authScreen .field input, #authScreen .field textarea { background: var(--paper2); }
+.wait-title { color: var(--text-strong); font-weight: 600; }
+
+/* Mini player: Seanime radius, paper bar */
+#miniPlayer { border-radius: var(--r-box); box-shadow: 0 18px 48px rgba(0,0,0,.6); }
+.mini-bar { background: var(--paper); color: var(--text); font-weight: 500; }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #bgArt, #bgScrim { display: none; }
+  #sidebar, html[data-theme="light"] #sidebar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #main, #titlebar { background: var(--bg); }
+}
+
+/* Update dialog progress (AniFam update system port, Seanime tokens) */
+.upd-bar { height: 6px; border-radius: var(--r-media, 4px); background: var(--subtle2, rgba(255,255,255,.09)); overflow: hidden; margin: 12px 0 8px; }
+.upd-fill { height: 100%; width: 0%; background: var(--accent); border-radius: inherit; transition: width .2s var(--ease-out, ease); }
+.upd-status { text-align: center; color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+.upd-error { text-align: center; color: var(--danger); font-size: 13px; line-height: 1.5; margin: 4px 0 10px; }

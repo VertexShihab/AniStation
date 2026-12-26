@@ -1,4 +1,4 @@
-/* AniStation v0.5.4 — player (REBUILT v0.4.0, compact sheet v0.4.1).
+/* AniStation v0.5.5 — player (REBUILT v0.4.0, compact sheet v0.4.1).
  * Bottom-bar-only controls: no center overlay controls at all.
  * Gestures (v0.4.1): a mouse LEFT-CLICK on the video surface enters
  * fullscreen (never pauses); in fullscreen a click toggles the
@@ -53,7 +53,7 @@
       <button id="btnGear" class="p-btn" aria-label="Settings"></button>
     </div>
     <div id="skipBox" class="hidden"><button id="skipBtn">Skip Intro</button></div>
-    <div id="autoNextBox" class="hidden"><span>Next episode in <span id="autoNextCount">5</span>s</span><button id="autoNextCancel" type="button">Cancel</button></div>
+    <div id="autoNextBox" class="hidden"><span><span id="autoNextLabel">Next episode</span> in <span id="autoNextCount">5</span>s</span><button id="autoNextCancel" type="button">Cancel</button></div>
     <div id="pToast" class="p-toast hidden"></div>
     <div class="p-flash p-flash-l" id="flashL"></div>
     <div class="p-flash p-flash-r" id="flashR"></div>
@@ -64,12 +64,14 @@
       </div>
       <div class="p-controls">
         <button id="btnPlay" class="p-btn" aria-label="Play or pause"></button>
+        <button id="btnPrevEp" class="p-btn" aria-label="Previous episode"></button>
+        <button id="btnNextEp" class="p-btn" aria-label="Next episode"></button>
         <button id="btnMute" class="p-btn" aria-label="Mute"></button>
         <input id="volBar" class="p-vol" type="range" min="0" max="100" value="100" aria-label="Volume">
         <span class="spacer"></span>
         <button id="btnDl" class="p-btn" aria-label="Download episode"></button>
         <button id="btnPip" class="p-btn" aria-label="Picture in picture"></button>
-        <button id="btnAspect" class="p-btn p-aspect" aria-label="Aspect ratio">16:10</button>
+        <button id="btnAspect" class="p-btn p-aspect" aria-label="Aspect mode">Fit</button>
         <button id="btnFull" class="p-btn" aria-label="Fullscreen"></button>
       </div>
     </div>
@@ -87,13 +89,15 @@
   q("#btnMini").innerHTML = ICO.pip;
   q("#btnGear").innerHTML = ICO.settings;
   q("#btnPlay").innerHTML = ICO.play;
+  q("#btnPrevEp").innerHTML = ICO.skipBack;
+  q("#btnNextEp").innerHTML = ICO.skipFwd;
   q("#btnMute").innerHTML = ICO.volume;
   q("#btnDl").innerHTML = ICO.download;
   q("#btnPip").innerHTML = ICO.pip;
   q("#btnFull").innerHTML = ICO.fullscreen;
   q("#sheetClose").innerHTML = ICO.x;
 
-  const ASPECTS = ["16:10", "16:9", "4:3", "21:9", "1:1", "5:4"];
+  const ASPECTS = AspectModes.MODES; // Fit/Stretch/Crop + presets (v0.5.5)
   let ctx = null;            // {details, episode, type}
   let servers = null;
   let sourcesData = null;
@@ -124,6 +128,15 @@
   let resumeTarget = 0;
   let resumeReloadTries = 0;
   let seekGuard = 0;
+  // Buffering round (Sportzfy/VertexTV findings, VOD-applied): stall
+  // watchdog state + providers already tried this open (failover
+  // ladder) + the user's chosen speed to restore after a stall
+  // reload / server failover. Speed is never locked here — the
+  // VertexTV 1x lock is live-only; the VOD guarantee is that the
+  // chosen rate survives recovery. See bufferingLogic.js.
+  let stallState = BufferingLogic.createStallState();
+  let triedProviders = [];
+  let preserveRate = 0;
   let sheetOpen = false;
   let autoNextTimer = 0;   // interval id for the 5s Auto Next countdown
   let autoNextLeft = 0;    // seconds left in the countdown
@@ -197,7 +210,12 @@
     try {
       const w = window.__TAURI__?.window?.getCurrentWindow?.();
       if (!w) return;
-      winMaximized = await w.isMaximized();
+      // F11 native fullscreen (v0.5.5) counts like maximized here:
+      // the titlebar idle-hides over the player the same way. It
+      // does NOT enable the aspect button/A key — those stay tied
+      // to the player F fullscreen layer only (v0.4.2 rule).
+      winMaximized = (window.isWindowFullscreen && window.isWindowFullscreen())
+        || await w.isMaximized();
     } catch { winMaximized = false; }
     syncTopBars();
   }
@@ -279,25 +297,32 @@
     els.playerPopup.classList.add("hidden");
     els.playerSlot.appendChild(wrap);
     if (window.updateBackBtn) updateBackBtn();
-    if (window.Details) Details.showDetails();
+    // A downloaded episode lives in Downloads, not on a details page
+    // (which may never have loaded — offline playback no longer calls
+    // api_details first), so closing one returns there.
+    if (played?.offline && window.renderDownloads) renderDownloads();
+    else if (window.Details) Details.showDetails();
     refreshDetailsIfPlayed(played);
     syncPlayerTitlebar(); // v0.4.5: full titlebar returns
   }
+  /* Outgoing-episode progress save shared by open() and playOffline()
+   * (the offline path never saved it, so Next from a downloaded
+   * episode lost the resume point). A finished episode keeps
+   * progress 0: if the outgoing video had ended, reset it outright
+   * instead of saving currentTime — that save re-stored a stale
+   * mid-episode position at the auto-advance transition (live:
+   * as_prog_21_200 read 48 after Auto Next 200 -> 201). */
+  function saveOutgoing(nextId, nextEpisode) {
+    if (!ctx) return;
+    if (ctx.details.anilistId === nextId && ctx.episode === nextEpisode) return;
+    if (video.ended) resetProgressFor(ctx.details.anilistId, ctx.episode);
+    else saveProgress(true);
+  }
   function open(c) {
-    const switched = ctx && (ctx.details.anilistId !== c.details.anilistId || ctx.episode !== c.episode);
-    if (switched) {
-      // A finished episode keeps progress 0: if the outgoing video
-      // had ended, reset it outright instead of saving currentTime —
-      // that save re-stored a stale mid-episode position at the
-      // auto-advance transition (live: as_prog_21_200 read 48 after
-      // Auto Next 200 -> 201). A mid-episode switch still saves the
-      // resume position as before.
-      if (video.ended) resetProgressFor(ctx.details.anilistId, ctx.episode);
-      else saveProgress(true);
-    }
+    saveOutgoing(c.details.anilistId, c.episode);
     gen++;
     const g = gen;
-    ctx = { ...c };
+    ctx = { origin: "details", ...c };
     diag = { tOpen: performance.now(), tManifest: 0, tFirstFrame: 0, provider: null };
     if (miniMode) exitMini();
     openPopup();
@@ -326,6 +351,9 @@
     refreshTries = 0;
     resumeTarget = 0;
     resumeReloadTries = 0;
+    stallState = BufferingLogic.createStallState();
+    triedProviders = [];
+    preserveRate = 0;
     subTracks = [];
     subIndex = -1;
     lastSubIndex = -1;
@@ -465,6 +493,8 @@
     paintTitle(); // provider is known by now — show it in the subtitle line
     skipState = { intro: data.skips?.intro || null, outro: data.skips?.outro || null };
     await ensureProxyBase();
+    await window.ensureHls(); // lazy-loaded since the perf round
+    if (g !== gen) return;
     hideError();
     showLoading(true);
     refreshTries = 0;
@@ -473,18 +503,33 @@
     // bufferAppendError cannot chain into another reload forever.
     const resumeAt = getProgress(ctx.details.anilistId, ctx.episode);
     resumeTarget = resumeAt > 10 ? resumeAt : 0;
+    // Stall ladder bookkeeping: remember this provider as tried
+    // (failover picks the next untried one) and give the (re)load a
+    // grace window — trips are remembered across reloads so a
+    // deterministically stalling stream escalates instead of looping.
+    if (currentProvider && !triedProviders.includes(currentProvider)) {
+      triedProviders.push(currentProvider);
+    }
+    stallState.lastMetric = null;
+    stallState.lastAdvanceAt = null;
     if (window.Hls && Hls.isSupported()) {
       if (hls) { try { hls.destroy(); } catch { /* ignore */ } }
-      // startFragPrefetch: fetch the first fragment while the manifest
-      // is still parsing — shaves the first-frame wait (v0.3.0).
-      // startPosition (v0.5.3): start AT the resume position instead
-      // of playing from 0 and seeking later — the mid-stream seek on
-      // loadedmetadata was the bufferAppendError (see maybeResumeSeek).
-      hls = new Hls({ maxBufferLength: 60, startFragPrefetch: true, startPosition: PlaybackHelpers.resumeStartPosition(resumeAt) });
+      // Buffer tuning (bufferingLogic.js): deep VOD forward buffer
+      // against per-connection jitter, startFragPrefetch fetches the
+      // first fragment while the manifest parses, startPosition
+      // (v0.5.3) starts AT the resume position — no mid-stream seek.
+      hls = new Hls(BufferingLogic.hlsBufferConfig({
+        startPosition: PlaybackHelpers.resumeStartPosition(resumeAt),
+      }));
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (g !== gen) return;
         diag.tManifest = performance.now();
         diag.provider = currentProvider;
+        // A stall reload / failover keeps the user's chosen speed.
+        if (preserveRate) {
+          video.playbackRate = BufferingLogic.clampRate(preserveRate);
+          preserveRate = 0;
+        }
         showLoading(false);
         paintMarks();
         renderSubtitleTracks(data.tracks || []);
@@ -508,6 +553,8 @@
           // progress, so it resumes where playback left off.
           if (PlaybackHelpers.isBufferAppendError(err.details) && resumeReloadTries < 1 && g === gen) {
             resumeReloadTries++;
+            preserveRate = video.playbackRate;
+            saveProgress(true);
             try { hls.destroy(); } catch { /* ignore */ }
             hls = null;
             toast("Playback hiccup — resuming where you left off…");
@@ -521,11 +568,26 @@
         }
         if (err.type === Hls.ErrorTypes.NETWORK_ERROR && refreshTries < 1) {
           refreshTries++;
+          preserveRate = video.playbackRate;
+          saveProgress(true);
           hls.destroy(); hls = null;
           toast("Stream expired — refreshing…");
           loadFromServer(currentProvider || "shiro", g);
         } else if (err.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          showError("Network error loading the stream. Try another server.");
+          // Same server already refreshed once: fail over to the
+          // next untried server at the saved position instead of
+          // dead-ending on the error overlay (buffering ladder).
+          const next = BufferingLogic.nextServerToTry(
+            serverOrder().map((s) => s.id), triedProviders);
+          if (next && g === gen) {
+            preserveRate = video.playbackRate;
+            saveProgress(true);
+            hls.destroy(); hls = null;
+            toast("Connection problem — switching server…");
+            loadFromServer(next, g);
+          } else {
+            showError("Network error loading the stream. Try another server.");
+          }
         } else {
           showError("Playback error. Try another server.");
         }
@@ -740,32 +802,38 @@
   function paintFullscreen() {
     q("#btnFull").innerHTML = fsOn ? ICO.fullscreenExit : ICO.fullscreen;
   }
-  /* Aspect ratio (v0.3.0, reworked v0.4.2): FULLSCREEN ONLY, and it
-   * REALLY changes the video. The old code only set an aspect-ratio
-   * on the wrap — but in fullscreen the browser's :fullscreen UA
-   * sheet pins the fullscreen element to 100%x100%, so the ratio did
-   * nothing and only the toast changed (the user's bug: "aspect ratio
-   * change hoy na"). Now the VIDEO element itself is resized per
-   * ratio (player.css .fs rules, object-fit: cover crops the source
-   * into the new frame) and the wrap gets a .fs class. In the
-   * windowed popup A does nothing, the aspect button is hidden, and
-   * the popup always stays 16:10. */
+  /* Aspect modes (v0.5.5, RVX-style): Fit (default, whole video,
+   * no cut) -> Stretch (fill, shape changes) -> Crop (fill, edges
+   * cut, always labelled) -> preset frames (16:10/16:9/4:3/21:9/
+   * 1:1/5:4, cover into the frame). FULLSCREEN ONLY (v0.4.2 rule
+   * kept): in the windowed popup A does nothing, the button is
+   * hidden, and the popup keeps its 16:10 box. The VIDEO element
+   * itself is sized by the player.css .fs rules and always stays
+   * inside the fullscreen bounds (preset widths are min()-capped).
+   * Button click and the A key share cycleAspect(): one toast
+   * naming the mode, settings sheet never opens from the button. */
+  function aspectMode() {
+    return AspectModes.normalizeAspectMode(settings.aspectMode, settings.aspectRatio);
+  }
   function applyAspect() {
-    const r = fsOn ? (settings.aspectRatio || "16:10") : "16:10";
-    wrap.dataset.aspect = r;
+    const mode = fsOn ? aspectMode() : "fit";
+    wrap.dataset.aspect = mode;
     wrap.classList.toggle("fs", fsOn);
-    q("#btnAspect").textContent = r;
+    q("#btnAspect").textContent = AspectModes.aspectModeLabel(mode);
     q("#btnAspect").classList.toggle("hidden", !fsOn);
+  }
+  function setAspectMode(id, toastIt) {
+    settings.aspectMode = AspectModes.normalizeAspectMode(id);
+    const m = AspectModes.byId(settings.aspectMode);
+    if (m && m.preset) settings.aspectRatio = m.id; // old saves stay readable
+    saveSettings();
+    applyAspect();
+    if (toastIt) pToast(AspectModes.aspectModeToast(settings.aspectMode));
+    if (sheetOpen) renderSheet(true);
   }
   function cycleAspect() {
     if (!fsOn) return; // windowed popup: A does nothing (v0.4.2)
-    const cur = settings.aspectRatio || "16:10";
-    const next = ASPECTS[(ASPECTS.indexOf(cur) + 1) % ASPECTS.length];
-    settings.aspectRatio = next;
-    saveSettings();
-    applyAspect();
-    pToast(`Aspect ratio ${next}`);
-    if (sheetOpen) renderSheet();
+    setAspectMode(AspectModes.nextAspectMode(aspectMode()), true);
   }
   /* Sub/dub switch (v0.3.0, B key; v0.4.1 also the Audio track row):
    * flip the audio type and reload the episode from the servers list
@@ -959,8 +1027,12 @@
     const w = window.__TAURI__?.window?.getCurrentWindow?.();
     if (w && typeof w.onResized === "function") w.onResized(() => { syncMaximized(); });
   } catch { /* no window api */ }
+  // F11 toggles may not surface as a resize on every platform.
+  window.addEventListener("as-window-fullscreen", () => { syncMaximized(); });
   syncMaximized();
   q("#btnPlay").onclick = togglePlay;
+  q("#btnPrevEp").onclick = () => navigateEpisode(-1);
+  q("#btnNextEp").onclick = () => navigateEpisode(1);
   q("#btnMute").onclick = () => {
     video.muted = !video.muted;
     paintMute();
@@ -1018,6 +1090,67 @@
   video.addEventListener("pause", () => { paintPlay(); wake(true); saveProgress(true); });
   video.addEventListener("waiting", () => showLoading(true));
   video.addEventListener("playing", () => showLoading(false));
+  /* ---------- stall watchdog (buffering round) ----------
+   * Before this, a mid-play stall spun forever: `waiting` showed
+   * the spinner and nothing ever recovered or failed over (the
+   * VertexTV P0 finding). Tick every 2 s; the pure ladder in
+   * bufferingLogic.js decides: cap ABR one level (never a
+   * startLoad kick — that aborts in-flight fragments, v0.3.2
+   * lesson), then reload the same server at the saved position,
+   * then fail over to the next untried server, then error.
+   * Position and chosen speed survive every rung. */
+  function stallTick() {
+    if (!ctx || !hls || ctx.offline) return;
+    const action = BufferingLogic.sampleStall(stallState, {
+      currentTime: video.currentTime,
+      bufferAhead: BufferingLogic.bufferAhead(
+        PlaybackHelpers.timeRangesToArray(video.buffered), video.currentTime),
+      paused: video.paused,
+      ended: video.ended,
+      seeking: video.seeking || scrubbing,
+      hasStarted: !!diag.tFirstFrame,
+    }, performance.now());
+    if (action === "none") return;
+    const g = gen;
+    if (action === "lift-cap") {
+      try { hls.autoLevelCapping = -1; } catch { /* ignore */ }
+      return;
+    }
+    if (action === "cap-level") {
+      // Auto quality only: a user-locked level is theirs to keep.
+      if (hls.levels && hls.levels.length > 1 && hls.nextLevel === -1 && hls.currentLevel > 0) {
+        hls.autoLevelCapping = hls.currentLevel - 1;
+        stallState.capped = true;
+        toast("Slow connection — quality lowered to keep playing");
+      } else {
+        toast("Buffering…");
+      }
+      showLoading(true);
+      return;
+    }
+    if (action === "reload") {
+      preserveRate = video.playbackRate;
+      saveProgress(true);
+      toast("Stream stalled — reconnecting…");
+      loadFromServer(currentProvider || "shiro", g);
+      return;
+    }
+    if (action === "failover") {
+      const next = BufferingLogic.nextServerToTry(
+        serverOrder().map((s) => s.id), triedProviders);
+      if (!next) {
+        showError("Stream keeps stalling. Try another server or episode.");
+        return;
+      }
+      preserveRate = video.playbackRate;
+      saveProgress(true);
+      toast("Stream stalled — switching server…");
+      loadFromServer(next, g);
+      return;
+    }
+    showError("Stream keeps stalling. Try another server or episode.");
+  }
+  setInterval(stallTick, 2000);
   video.addEventListener("canplay", () => { showLoading(false); maybeResumeSeek(); });
   /* ---------- resume (v0.5.3) ----------
    * ROOT CAUSE (systematic debugging): the old code set
@@ -1165,9 +1298,15 @@
       case "KeyM": video.muted = !video.muted; paintMute(); break;
       case "KeyB": toggleSubDub(); break;
       case "KeyA": cycleAspect(); break;
-      case "KeyF": toggleFullscreen(); break;
-      case "KeyN": playEpisodeDelta(1); break;
-      case "KeyP": playEpisodeDelta(-1); break;
+      /* F is player-only (v0.5.5 rule): it toggles the video
+       * fullscreen layer and does NOTHING outside the player.
+       * The handler guard above already covers no-player/stopped
+       * (ctx null), but the mini player keeps ctx set and the wrap
+       * visible while browsing — F there would fullscreen the
+       * whole app from a browse page, so require the popup. */
+      case "KeyF": if (isPopupOpen()) toggleFullscreen(); break;
+      case "KeyN": navigateEpisode(1); break;
+      case "KeyP": navigateEpisode(-1); break;
       case "KeyC": cycleSubtitle(); break;
       case "KeyV": cycleSubtitle(); break; // VLC alias of C — same real subtitle cycle
       // VLC-style speed (v0.4.5, Workstream D): Equal is the physical
@@ -1185,18 +1324,172 @@
     }
   });
 
-  function playEpisodeDelta(delta, auto) {
-    if (!ctx || !window.Details) return;
-    const counts = Details.epCounts();
-    const next = ctx.episode + delta;
-    if (next < 1 || next > counts[ctx.type]) {
-      if (!auto) toast(delta > 0 ? "No next episode." : "This is the first episode.");
+  /* ---------- next / previous + series-end navigation (v0.5.5) ----------
+   * N / P keys and the new bottom-bar buttons share navigateEpisode.
+   * The old path navigated by episode number through the details
+   * page, so Next from a downloaded episode went online (dead during
+   * the upstream API break) and the last episode just toasted. Now
+   * episodeNav.js plans the step and this code executes it:
+   * downloaded adjacent episode offline first; online when reachable
+   * (preflighted when leaving a downloaded copy, so an outage falls
+   * back to the nearest downloaded episode or another downloaded
+   * series instead of an error screen); at a series boundary — or
+   * when the downloaded run ends and online is unreachable — another
+   * series starts, chosen from the context the user came from
+   * (Downloads -> other downloads, otherwise recommendations /
+   * Continue Watching / downloads / My List / cached home). The
+   * current series and Completed / Dropped / fully-watched series
+   * are never offered. Auto Next resolves its target BEFORE the
+   * countdown so the overlay can name the next series. */
+  let navBusy = false;
+  let autoNextTarget = null;
+  let autoNextResolveGen = 0; // invalidates a pending Auto Next resolution
+  function sameCtx(from) {
+    return !!ctx && !!from
+      && ctx.details.anilistId === from.details.anilistId
+      && ctx.episode === from.episode
+      && !!ctx.offline === !!from.offline;
+  }
+  function withTimeout(promise, ms) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms)),
+    ]);
+  }
+  async function fetchDownloads() {
+    try { return (await invoke("dl_list")) || []; } catch { return []; }
+  }
+  function currentTotal(from) {
+    const own = EpisodeNav.episodeCountFor(from.details, from.type);
+    if (own) return own;
+    // Rich details may live on the details page even when the player
+    // holds local (manifest) details — only trust them for THIS series.
+    if (window.Details?.currentDetails?.anilistId === from.details.anilistId) {
+      return Details.epCounts()[from.type] || 0;
+    }
+    return 0;
+  }
+  async function playDownloaded(dl, details, origin) {
+    await ensureProxyBase();
+    const url = `${proxyBase}/dl/${encodeURIComponent(dl.id)}/master.m3u8`;
+    return playOffline(details || EpisodeNav.localDetailsFromDownload(dl), dl, url, false, origin);
+  }
+  async function onlineEpisodeReachable(from, episode) {
+    try {
+      const sv = await withTimeout(invoke("api_servers", {
+        anilistId: from.details.anilistId, malId: from.details.malId || 0, episode,
+      }), 6000);
+      return !!((sv && sv[from.type]) || []).length;
+    } catch { return false; }
+  }
+  async function resolveAnotherSeries(delta, from, downloads) {
+    const candidates = EpisodeNav.seriesCandidates({
+      currentId: from.details.anilistId, delta, type: from.type,
+      origin: from.origin || "details", offline: !!from.offline, downloads,
+      history: historyList(),
+      recommendations: from.details.recommendations || [],
+      myList: myList(),
+      home: store.get("as_cache_home", null)?.data || null,
+      watchedFor: (id) => store.get(`as_watched_${id}`, []),
+      progressFor: (id, ep) => getProgress(id, ep),
+      adultAllowed: !!settings.adult,
+    });
+    let onlineFailures = 0;
+    for (const cand of candidates) {
+      if (!sameCtx(from)) return null;
+      const label = `${cand.title} \u00b7 Episode ${cand.episode}`;
+      if (cand.download) {
+        return { kind: "downloaded", dl: cand.download, episode: cand.episode,
+          details: EpisodeNav.localDetailsFromDownload(cand.download),
+          crossSeries: true, label };
+      }
+      // Online candidate: preflight its details. Two failures in a
+      // row read as "API unreachable" — stop burning time on online
+      // candidates and let a downloaded one further down win.
+      if (onlineFailures >= 2) continue;
+      try {
+        const det = await withTimeout(invoke("api_details", { id: String(cand.anilistId) }), 6000);
+        if (!sameCtx(from)) return null;
+        let type = cand.type;
+        let count = EpisodeNav.episodeCountFor(det, type);
+        const other = type === "sub" ? "dub" : "sub";
+        if (!count && EpisodeNav.episodeCountFor(det, other)) {
+          type = other;
+          count = EpisodeNav.episodeCountFor(det, type);
+        }
+        if (count && cand.episode > count) continue; // already finished it
+        if (count && EpisodeNav.firstUnwatchedEpisode(store.get(`as_watched_${cand.anilistId}`, []), count) == null) continue;
+        return { kind: "online", details: det, episode: cand.episode, type,
+          crossSeries: true, label };
+      } catch { onlineFailures++; }
+    }
+    return { kind: "none", delta };
+  }
+  async function resolveDelta(delta) {
+    const from = ctx;
+    if (!from) return null;
+    const downloads = await fetchDownloads();
+    if (!sameCtx(from)) return null;
+    const total = currentTotal(from);
+    const plan = EpisodeNav.planEpisodeDelta({
+      anilistId: from.details.anilistId, episode: from.episode,
+      total, delta, type: from.type, downloads,
+    });
+    if (plan.action === "downloaded") {
+      return { kind: "downloaded", dl: plan.download, details: from.details,
+        episode: plan.episode, label: `Episode ${plan.episode}` };
+    }
+    if (plan.action === "online") {
+      // Leaving a downloaded copy (or an unknown total): preflight,
+      // so an API outage falls back instead of erroring. A plain
+      // online -> online step keeps the old direct path.
+      const reachable = (!from.offline && total > 0)
+        || await onlineEpisodeReachable(from, plan.episode);
+      if (!sameCtx(from)) return null;
+      if (reachable) {
+        return { kind: "online", details: from.details, episode: plan.episode,
+          type: from.type, label: `Episode ${plan.episode}` };
+      }
+      if (plan.nearest) {
+        return { kind: "downloaded", dl: plan.nearest, details: from.details,
+          episode: plan.nearest.episode, label: `Episode ${plan.nearest.episode}`,
+          note: `Episode ${plan.episode} isn't downloaded and can't be loaded right now \u2014 playing downloaded Episode ${plan.nearest.episode}.` };
+      }
+      // Downloaded run ended and online is unreachable: another series.
+    }
+    return resolveAnotherSeries(delta, from, downloads);
+  }
+  function executeNavTarget(target) {
+    if (!target || !ctx) return;
+    if (target.kind === "none") {
+      pToast(target.delta > 0
+        ? "Series finished \u2014 no other series available right now."
+        : "This is the first episode \u2014 no other series available right now.", 3400);
       return;
     }
-    Details.playEpisode(next);
+    const origin = ctx.origin || "details";
+    if (target.kind === "downloaded") {
+      playDownloaded(target.dl, target.details, origin)
+        .catch(() => showError("Offline playback error. Try another episode."));
+    } else {
+      if (target.crossSeries && window.Details?.adoptDetails) Details.adoptDetails(target.details);
+      open({ details: target.details, episode: target.episode, type: target.type, origin });
+    }
+    if (target.note) pToast(target.note, 4200);
+    else if (target.crossSeries) pToast(`Starting ${target.label}`, 3400);
+  }
+  async function navigateEpisode(delta) {
+    if (!ctx || navBusy) return;
+    cancelAutoNext(); // a manual step supersedes a pending countdown
+    navBusy = true;
+    try {
+      const target = await resolveDelta(delta);
+      if (target) executeNavTarget(target);
+    } finally { navBusy = false; }
   }
 
-  /* ---------- Auto Next countdown (v0.5.3, worker D) ----------
+  /* ---------- Auto Next countdown (v0.5.3, worker D; v0.5.5 target
+   * resolution) ----------
    * When an episode ends with Auto Next on, the next episode does NOT
    * start at once: a quiet 5s countdown overlay ("Next episode in 5s"
    * + Cancel) appears first. Cancel stops the auto-advance — nothing
@@ -1205,22 +1498,36 @@
    * the tick aborts. It is also cancelled outright on stop/open/
    * playOffline/enterMini and when the user seeks or presses play
    * mid-countdown (they chose to stay). The overlay is NOT .p-chrome,
-   * so the idle auto-hide never takes it away mid-countdown. On the
-   * last episode there is no next episode, so no overlay appears at
-   * all — same silence as the old direct advance. */
+   * so the idle auto-hide never takes it away mid-countdown.
+   * v0.5.5: the target is resolved BEFORE the countdown starts —
+   * the next downloaded/online episode, or at a series boundary
+   * another series, which the overlay names ("Next: Title \u00b7
+   * Episode N in 5s") so the jump is never a surprise. When nothing
+   * can follow, a toast says so instead of the old silence. */
   function cancelAutoNext() {
     clearInterval(autoNextTimer);
     autoNextTimer = 0;
     autoNextLeft = 0;
+    autoNextTarget = null;
+    autoNextResolveGen++;
     q("#autoNextBox").classList.add("hidden");
   }
-  function startAutoNextCountdown() {
-    if (!ctx || !window.Details) return;
-    const counts = Details.epCounts();
-    if (!PlayerTimers.hasNextEpisode(ctx.episode, counts[ctx.type])) return;
-    cancelAutoNext();
+  async function startAutoNextCountdown() {
+    if (!ctx || navBusy) return;
+    const from = ctx;
+    const token = ++autoNextResolveGen;
+    const target = await resolveDelta(1);
+    if (token !== autoNextResolveGen || !sameCtx(from) || !video.ended) return;
+    if (!target) return;
+    if (target.kind === "none") {
+      pToast("Series finished \u2014 no other series available right now.", 3400);
+      return;
+    }
+    autoNextTarget = target;
+    clearInterval(autoNextTimer);
     autoNextLeft = PlayerTimers.autoNextSeconds(readAutoNextTestSeconds());
     autoNextGen = gen;
+    q("#autoNextLabel").textContent = target.crossSeries ? `Next: ${target.label}` : "Next episode";
     q("#autoNextCount").textContent = String(autoNextLeft);
     q("#autoNextBox").classList.remove("hidden");
     wake(true);
@@ -1228,6 +1535,7 @@
       if (autoNextGen !== gen || !ctx) { cancelAutoNext(); return; }
       autoNextLeft = PlayerTimers.tickCountdown(autoNextLeft);
       if (autoNextLeft <= 0) {
+        const next = autoNextTarget;
         cancelAutoNext();
         // Final guarantee for the finished episode: reset its saved
         // progress AFTER the advance returns, so no write from the
@@ -1236,7 +1544,7 @@
         // behind. open() already resets on video.ended; this covers
         // any other ordering of the same writes.
         const finished = { id: ctx.details.anilistId, ep: ctx.episode };
-        playEpisodeDelta(1, true);
+        executeNavTarget(next);
         resetProgressFor(finished.id, finished.ep);
         return;
       }
@@ -1399,8 +1707,9 @@
     ["Double-click sides", "Seek 10 seconds"],
     ["M", "Mute / unmute"],
     ["B", "Switch Sub / Dub"],
-    ["A", "Cycle aspect ratio (fullscreen only)"],
+    ["A", "Cycle aspect mode: Fit / Stretch / Crop / presets (fullscreen only)"],
     ["F", "Fullscreen"],
+    ["F11", "Window fullscreen (whole app)"],
     ["+ / =", "Faster, 0.25x steps (max 4x)"],
     ["−", "Slower, 0.25x steps (min 0.25x)"],
     ["[ / ]", "Fine speed, 0.1x steps"],
@@ -1443,9 +1752,10 @@
     }
     // Server
     if (!ctx?.offline) html += setRow(ICO.server, "Server", currentProvider || "Auto", "server");
-    // Aspect ratio — fullscreen ONLY (v0.4.2): in the windowed popup
-    // A does nothing and the row is hidden, like the button.
-    if (fsOn) html += setRow(ICO.fullscreen, "Aspect ratio", settings.aspectRatio || "16:10", "aspect");
+    // Aspect mode — fullscreen ONLY (v0.4.2): in the windowed popup
+    // A does nothing and the row is hidden, like the button. The row
+    // value is the same state the button/A key cycle (v0.5.5).
+    if (fsOn) html += setRow(ICO.fullscreen, "Aspect", AspectModes.aspectModeLabel(aspectMode()), "aspect");
     // Download — not for downloaded copies.
     if (!ctx?.offline) html += setRow(ICO.download, "Download", "Available", "download");
     // Playback speed — always the live rate; 1x on every stream start.
@@ -1453,7 +1763,7 @@
     html += setRow(ICO.clock, "Playback speed", fmtSpeed(sp), "speed");
     // Auto Skip / Auto Next
     html += tglRow(ICO.skipFwd, "Auto Skip", "Skip intro / outro automatically", settings.autoSkip, "swAutoSkip");
-    html += tglRow(ICO.play, "Auto Next", "Play the next episode automatically", settings.autoNext, "swAutoNext");
+    html += tglRow(ICO.play, "Auto Next", "Play the next episode automatically; at the series end, start another series", settings.autoNext, "swAutoNext");
     // Sleep timer (v0.5.3, worker D) — session-only, UI offers 15/30/60 only.
     html += setRow(ICO.moon, "Sleep timer", sleepLabel(), "sleep");
     // Keyboard shortcuts — collapsed by DEFAULT (the list is long);
@@ -1536,7 +1846,7 @@
       html = ids.map((id) => popOpt(id[0].toUpperCase() + id.slice(1), PROVIDER_INFO[id] || "",
         currentProvider === id, `data-s="${esc(id)}"`)).join("");
     } else if (kind === "aspect") {
-      html = ASPECTS.map((r) => popOpt(r, "", (settings.aspectRatio || "16:10") === r, `data-ar="${r}"`)).join("");
+      html = ASPECTS.map((m) => popOpt(m.label, m.desc, aspectMode() === m.id, `data-ar="${m.id}"`)).join("");
     } else if (kind === "speed") {
       html = SPEEDS.map((s) => popOpt(fmtSpeed(s), "",
         video.playbackRate === s, `data-sp="${s}"`)).join("");
@@ -1571,8 +1881,7 @@
       closePop(); closeSheet(); showLoading(true); loadFromServer(b.dataset.s, gen);
     });
     pop.querySelectorAll("[data-ar]").forEach((b) => b.onclick = () => {
-      settings.aspectRatio = b.dataset.ar; saveSettings(); applyAspect();
-      closePop(); renderSheet();
+      closePop(); setAspectMode(b.dataset.ar, false); renderSheet();
     });
     pop.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
       closePop();
@@ -1724,10 +2033,13 @@
   }
 
   /* ---------- offline playback (downloaded episode) ---------- */
-  async function playOffline(details, dl, url, isRetry) {
+  async function playOffline(details, dl, url, isRetry, origin) {
+    if (!isRetry) saveOutgoing(details.anilistId, dl.episode);
+    const prevOrigin = ctx?.origin;
     gen++;
     const g = gen;
-    ctx = { details, episode: dl.episode, type: dl.type_ || "sub", offline: true, dlId: dl.id };
+    ctx = { details, episode: dl.episode, type: dl.type_ || "sub", offline: true, dlId: dl.id,
+      origin: origin || prevOrigin || "downloads" };
     diag = { tOpen: performance.now(), tManifest: 0, tFirstFrame: 0, provider: null };
     if (miniMode) exitMini();
     openPopup();
@@ -1738,11 +2050,14 @@
     cancelAutoNext(); // a countdown from the previous episode never survives a new open
     armSleepTestHook(); // hidden dev hook: as_sleep_test_minutes (see sleep timer)
     showLoading(true);
-    // v0.4.5 (Workstream D): offline streams start at 1x too (see open()).
-    video.playbackRate = 1;
-    perAnime().speed = 1;
-    settings.speed = 1;
-    savePerAnime();
+    // v0.4.5 (Workstream D): offline streams start at 1x too (see
+    // open()) — but a stall-recovery retry keeps the chosen speed.
+    if (!isRetry) {
+      video.playbackRate = 1;
+      perAnime().speed = 1;
+      settings.speed = 1;
+      savePerAnime();
+    }
     video.volume = perAnime().volume ?? settings.volume ?? 1;
     video.muted = perAnime().muted ?? settings.muted ?? false;
     paintMute();
@@ -1756,18 +2071,30 @@
     // One bufferAppendError reload per offline stream start — a retry
     // re-enters playOffline, so the counter resets only on a fresh
     // open, never on the retry itself (else the reload could loop).
-    if (!isRetry) resumeReloadTries = 0;
+    if (!isRetry) {
+      resumeReloadTries = 0;
+      stallState = BufferingLogic.createStallState();
+      triedProviders = [];
+      preserveRate = 0;
+    }
     video.querySelectorAll("track").forEach((t) => t.remove());
     await ensureProxyBase();
+    await window.ensureHls(); // lazy-loaded since the perf round
     const resumeAt = getProgress(details.anilistId, dl.episode);
     resumeTarget = resumeAt > 10 ? resumeAt : 0;
     if (window.Hls && Hls.isSupported()) {
       if (hls) { try { hls.destroy(); } catch { /* ignore */ } }
-      // Same v0.5.3 resume fix as the online path: start AT the
-      // resume position (startPosition), no loadedmetadata seek.
-      hls = new Hls({ maxBufferLength: 60, startPosition: PlaybackHelpers.resumeStartPosition(resumeAt) });
+      // Same buffer tuning + v0.5.3 resume fix as the online path.
+      hls = new Hls(BufferingLogic.hlsBufferConfig({
+        offline: true,
+        startPosition: PlaybackHelpers.resumeStartPosition(resumeAt),
+      }));
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (g !== gen) return;
+        if (preserveRate) {
+          video.playbackRate = BufferingLogic.clampRate(preserveRate);
+          preserveRate = 0;
+        }
         showLoading(false);
         video.play().catch(() => {});
         pushHistory();
@@ -1778,6 +2105,8 @@
         // the downloaded file AT the resume position, once.
         if (PlaybackHelpers.isBufferAppendError(err.details) && resumeReloadTries < 1 && g === gen) {
           resumeReloadTries++;
+          preserveRate = video.playbackRate;
+          saveProgress(true);
           try { hls.destroy(); } catch { /* ignore */ }
           hls = null;
           toast("Playback hiccup — resuming where you left off…");
@@ -1826,6 +2155,10 @@
     downloadEpisode,
     downloadCurrent,
     playOffline,
+    // Next/previous episode (N/P keys + bottom-bar buttons share
+    // this path; exposed for the console / automation).
+    nextEpisode: () => navigateEpisode(1),
+    prevEpisode: () => navigateEpisode(-1),
     // Sleep timer (v0.5.3, worker D) — session-only. The UI offers
     // 15/30/60; setSleepTimer accepts any positive minute value so the
     // coordinator can prove the stop live with Player.setSleepTimer(1).

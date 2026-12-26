@@ -97,7 +97,7 @@
     appCard.appendChild(row(ICO.importExport, "Import / Export list", "", () => openImportExport()));
     appCard.appendChild(row(ICO.save, "Backup & Restore", settings.lastBackup ? "Last backup: " + new Date(settings.lastBackup).toLocaleDateString() : "Never", () => openBackup()));
     appCard.appendChild(row(ICO.link, "Connected apps", "", () => openConnectedApps()));
-    appCard.appendChild(row(ICO.info, "About", "v0.5.4", () => openAbout()));
+    appCard.appendChild(row(ICO.info, "About", "v0.5.5", () => openAbout()));
     appCard.appendChild(row(ICO.flask, "Experimental settings", "", () => openExperimental()));
     // Appearance as a row with an inline dropdown
     const appRow = document.createElement("div");
@@ -110,6 +110,29 @@
     sel.onchange = () => { settings.appearance = sel.value; saveSettings(); applyAppearance(); };
     appRow.appendChild(sel);
     appCard.appendChild(appRow);
+    // Accent preset picker (Seanime port): Seanime theme-bank pairs,
+    // JJK red default. Applies live via html[data-accent].
+    const accRow = document.createElement("div");
+    accRow.className = "accent-row";
+    accRow.innerHTML = `<span class="lbl">Accent colour</span>`;
+    const dots = document.createElement("span");
+    dots.className = "accent-dots";
+    [["jjk", "#8c1d1d", "JJK red"], ["rainforest", "#1d975a", "Rainforest"],
+     ["desert", "#c08b57", "Desert flower"], ["sun", "#c17e21", "Sun"],
+     ["pink", "#c94f7c", "Pink"], ["midnight", "#2f5fb3", "Midnight"]].forEach(([key, color, name]) => {
+      const b = document.createElement("button");
+      b.className = "accent-dot" + ((settings.accent || "jjk") === key ? " active" : "");
+      b.style.background = color;
+      b.title = name;
+      b.setAttribute("aria-label", `Accent ${name}`);
+      b.onclick = () => {
+        settings.accent = key; saveSettings(); applyAppearance();
+        dots.querySelectorAll(".accent-dot").forEach((x) => x.classList.toggle("active", x === b));
+      };
+      dots.appendChild(b);
+    });
+    accRow.appendChild(dots);
+    appCard.appendChild(accRow);
     appCard.appendChild(row(ICO.upload, "Check for Updates", window.appVersion ? "v" + window.appVersion : "", () => {
       // Manual check: always reports a result — the update dialog
       // when a newer version exists, "latest version" when not.
@@ -281,7 +304,7 @@
       };
       wrap.querySelector("#ieClean").onchange = (e) => { cleanImport = e.target.checked; };
       wrap.querySelector("#ieExportBtn").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.4", exportedAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.5", exportedAt: new Date().toISOString(),
           myList: Object.values(myList()), history: historyList() };
         try {
           const res = await invoke("save_text_file", { filename: `anistation-export-${new Date().toISOString().slice(0, 10)}.json`, content: JSON.stringify(data, null, 2), subdir: "" });
@@ -356,7 +379,7 @@
       wrap.querySelector("#bkLocal").onchange = (e) => { settings.backup.saveLocal = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkList").onchange = (e) => { settings.backup.includeList = e.target.checked; saveSettings(); };
       wrap.querySelector("#bkNow").onclick = async () => {
-        const data = { app: "AniStation", version: "0.5.4", backedUpAt: new Date().toISOString(),
+        const data = { app: "AniStation", version: "0.5.5", backedUpAt: new Date().toISOString(),
           myList: settings.backup.includeList ? Object.values(myList()) : [],
           history: historyList(), settings };
         const name = `AniStation-backup-${new Date().toISOString().slice(0, 10)}.anistationbackup`;
@@ -463,8 +486,8 @@
       const verEl = wrap.querySelector("#aboutVer");
       if (window.appVersion) verEl.textContent = window.appVersion;
       else invoke("check_update").then((u) => {
-        window.appVersion = u.current_version;
-        verEl.textContent = u.current_version;
+        window.appVersion = u.current;
+        verEl.textContent = u.current;
       }).catch(() => { verEl.textContent = ""; });
       wrap.querySelector("#aboutSite").onclick = () => invoke("open_url", { url: "https://anistation.top" });
       wrap.querySelector("#aboutDiscord").onclick = () => invoke("open_url", { url: "https://discord.com/invite/anistation" });
@@ -515,7 +538,7 @@
       const compose = () => {
         const t = wrap.querySelector("#bugTitle").value.trim() || "(no title)";
         const d = wrap.querySelector("#bugDesc").value.trim() || "(no description)";
-        return `AniStation v0.5.4 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.4 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
+        return `AniStation v0.5.5 — Bug report\n\nTitle: ${t}\n\n${d}\n\n---\nApp: AniStation 0.5.5 (Tauri)\nPlatform: ${navigator.platform} — ${navigator.userAgent}`;
       };
       wrap.querySelector("#bugSend").onclick = () => {
         const text = compose();
@@ -584,14 +607,14 @@
         <div class="sub-card"><h3>Subtitles</h3><div id="psSubCard"></div>
           <p class="muted small">Size, colour, background and outline — also adjustable while watching, from the player settings sheet.</p></div>
         <div class="sub-card"><h3>Gesture Controls</h3><div id="psGestures"></div></div>
-        <div class="sub-card"><h3>Aspect Ratio</h3>
-          <label class="field"><span>Default aspect ratio</span><select id="psAspect"><option>16:10</option><option>16:9</option><option>4:3</option><option>21:9</option><option>1:1</option><option>5:4</option></select></label>
-          <p class="muted small">16:10 is the default. Press A in the player to cycle through the ratios while watching.</p></div>
+        <div class="sub-card"><h3>Aspect</h3>
+          <label class="field"><span>Aspect mode</span><select id="psAspect"><option value="fit">Fit (whole video, no cut)</option><option value="stretch">Stretch (fill screen)</option><option value="crop">Crop (fill screen, edges cut)</option><option value="16:10">16:10</option><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="21:9">21:9</option><option value="1:1">1:1</option><option value="5:4">5:4</option></select></label>
+          <p class="muted small">Fit is the default. In fullscreen, the aspect button or the A key cycles Fit, Stretch, Crop and the preset frames.</p></div>
         <div class="sub-card"><h3>Sleep timer</h3>
           <label class="field"><span>Stop playback after</span><select id="psSleep"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
           <p class="muted small">Playback stops automatically when the timer ends. Applies to this session only — it is not saved.</p></div>
         <div class="sub-card"><button type="button" class="sub-keys-head" id="psKeysToggle" aria-expanded="false" aria-controls="psKeysList"><span>Keyboard Shortcuts</span><span class="chev">${ICO.chevronDown}</span></button>
-          <div class="sub-keys-list" id="psKeysList"><p class="muted small" style="line-height:1.9">Space / K — Play / pause<br>← → — Seek 10 seconds<br>↑ ↓ — Volume<br>Click video — Fullscreen (never pauses)<br>M — Mute / unmute<br>B — Switch Sub / Dub<br>A — Cycle aspect ratio (16:10 → 16:9 → 4:3 → 21:9 → 1:1 → 5:4)<br>F — Fullscreen<br>+ / = — Faster (0.25x steps, max 4x)<br>− — Slower (0.25x steps, min 0.25x)<br>[ / ] — Fine speed (0.1x steps)<br>N / P — Next / previous episode<br>C / V — Cycle subtitles<br>S — Stop playback<br>T — Show time / speed<br>Esc — Close player / back<br>Ctrl+R — Refresh<br>Alt+← — Back</p></div></div>`;
+          <div class="sub-keys-list" id="psKeysList"><p class="muted small" style="line-height:1.9">Space / K — Play / pause<br>← → — Seek 10 seconds<br>↑ ↓ — Volume<br>Click video — Fullscreen (never pauses)<br>M — Mute / unmute<br>B — Switch Sub / Dub<br>A — Cycle aspect mode (Fit → Stretch → Crop → 16:10 → 16:9 → 4:3 → 21:9 → 1:1 → 5:4)<br>F — Fullscreen<br>F11 — Window fullscreen (whole app)<br>+ / = — Faster (0.25x steps, max 4x)<br>− — Slower (0.25x steps, min 0.25x)<br>[ / ] — Fine speed (0.1x steps)<br>N / P — Next / previous episode<br>C / V — Cycle subtitles<br>S — Stop playback<br>T — Show time / speed<br>Esc — Close player / back<br>Ctrl+R — Refresh<br>Alt+← — Back</p></div></div>`;
       body.appendChild(wrap);
       // Subtitle style lives on its own full page (preview + font,
       // position, reset); this row is the way in from Player settings.
@@ -614,8 +637,14 @@
       wrap.querySelector("#psAudio").value = settings.defaultAudio;
       wrap.querySelector("#psSub").value = settings.defaultSubLang;
       wrap.querySelector("#psServer").value = settings.defaultServer;
-      wrap.querySelector("#psAspect").value = settings.aspectRatio || "16:10";
-      wrap.querySelector("#psAspect").onchange = (e) => { settings.aspectRatio = e.target.value; saveSettings(); };
+      wrap.querySelector("#psAspect").value =
+        AspectModes.normalizeAspectMode(settings.aspectMode, settings.aspectRatio);
+      wrap.querySelector("#psAspect").onchange = (e) => {
+        settings.aspectMode = AspectModes.normalizeAspectMode(e.target.value);
+        const m = AspectModes.byId(settings.aspectMode);
+        if (m && m.preset) settings.aspectRatio = m.id;
+        saveSettings();
+      };
       wrap.querySelector("#psAudio").onchange = (e) => { settings.defaultAudio = e.target.value; saveSettings(); };
       wrap.querySelector("#psSub").onchange = (e) => { settings.defaultSubLang = e.target.value; saveSettings(); };
       wrap.querySelector("#psServer").onchange = (e) => { settings.defaultServer = e.target.value; saveSettings(); };
