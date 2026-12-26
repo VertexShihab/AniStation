@@ -43,6 +43,7 @@ pub fn log_msg(msg: &str) {
 
 mod api;
 mod auth;
+mod device;
 mod downloads;
 mod hls;
 mod schedule;
@@ -54,32 +55,6 @@ use downloads::DownloadsState;
 use hls::ProxyState;
 use std::sync::Arc;
 use tauri::Manager;
-
-/// File in the app data dir holding the per-install session UUID
-/// (the `X-AniStation-Session` header value). Generated once, reused
-/// across launches — the server only checks the header is present, but
-/// a stable session id is what the Android app does.
-const SESSION_FILE: &str = "session.txt";
-
-fn load_or_create_session(app: &tauri::AppHandle) -> String {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("anistation-desktop"));
-    if std::fs::create_dir_all(&dir).is_err() {
-        return uuid::Uuid::new_v4().to_string();
-    }
-    let path = dir.join(SESSION_FILE);
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        let id = existing.trim().to_string();
-        if uuid::Uuid::parse_str(&id).is_ok() {
-            return id;
-        }
-    }
-    let id = uuid::Uuid::new_v4().to_string();
-    let _ = std::fs::write(&path, &id);
-    id
-}
 
 fn main() {
     let proxy = Arc::new(ProxyState::new());
@@ -118,14 +93,12 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .manage(updater::UpdateDownloadState::default())
         .manage(AppState {
-            api: ApiClient::new(String::new()), // session set in setup
+            api: ApiClient::new(),
             proxy,
             downloads: DownloadsState::new(),
             auth: AuthState::new(),
         })
         .setup(move |app| {
-            // Session UUID first, so every command carries it.
-            let session = load_or_create_session(app.handle());
             let app_data = app
                 .path()
                 .app_data_dir()
@@ -133,16 +106,23 @@ fn main() {
             app.state::<AppState>()
                 .downloads
                 .set_app_data_dir(app_data.clone());
-            app.state::<AppState>().api.set_session(session);
-            // Device identity (P-256 keypair, generated once per install):
-            // from here on every API request carries real signed headers.
+            // Device identity (P-256 keypair, generated once per
+            // install) + persisted device session: from here on
+            // every API request carries signed device headers
+            // (device.rs). Warm the session in the background so the
+            // first content request does not pay registration latency;
+            // failures are retried lazily on the first real request.
             let identity = auth::DeviceIdentity::load_or_create(&app_data);
+            app.state::<AppState>().api.set_app_data_dir(app_data.clone());
             app.state::<AppState>().api.set_identity(Arc::new(identity));
-            // Best-effort register, once, in the background: never blocks
-            // startup and never retries (the body shape is uncracked).
-            let register_app = app.handle().clone();
+            let warm_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                auth::attempt_register_once(register_app).await;
+                match warm_app.state::<AppState>().api.ensure_session().await {
+                    Ok(_) => crate::log_msg("[anistation] device session ready"),
+                    Err(e) => crate::log_msg(&format!(
+                        "[anistation] device session warm-up failed (will retry on first request): {e}"
+                    )),
+                }
             });
             // Download dir (persisted override or OS default), so the
             // proxy can serve offline downloads from the first paint.

@@ -1,64 +1,75 @@
 //! AniStation API client (`https://open.anistation.top`).
 //!
-//! Auth (verified live 2026-12-01, see `../anistation/API_MAP.md`):
-//! every request carries the app User-Agent plus four `X-AniStation-*`
-//! headers. The server checks header *presence*, not the signature, so a
-//! random per-install session UUID and the current epoch millis are enough.
-//! Without the headers every protected endpoint returns
-//! `403 {"message":"Access Denied!"}`.
+//! Auth (APK v3.5.2 device verification, proven live 2026-12-26 —
+//! see `device.rs`): every request carries the app User-Agent plus
+//! four signed `X-AniStation-*` headers from a registered device
+//! session. Without a valid session every protected endpoint returns
+//! `401 {"message":"Please reopen AniStation and try again."}`.
 //!
 //! All responses are wrapped: `{"data": …, "success": bool, "message": …,
 //! "status": "OK"}`. The commands below return the inner `data` value so
 //! the frontend works with the plain API shapes.
 
 use crate::auth::{AuthState, DeviceIdentity};
+use crate::device::{self, DeviceSession};
 use crate::downloads::DownloadsState;
 use crate::hls::{decode_b64url_key, PlaybackCtx, ProxyState};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, State};
 
 pub const API_BASE: &str = "https://open.anistation.top";
-pub const APP_USER_AGENT: &str = "AniStation/3.5.1 (Android)";
+pub const APP_USER_AGENT: &str = "AniStation/3.5.2 (Android)";
 
-/// One shared client for the whole app. The session UUID is generated once
-/// per install (stored in the app data dir by `main.rs`) and reused for
-/// every request.
+/// One shared client for the whole app. Holds the device identity
+/// (P-256 keypair) and the registered device session; every API
+/// request is signed per `device.rs`.
 pub struct ApiClient {
     pub client: reqwest::Client,
-    /// Per-install session UUID (`X-AniStation-Session`). Set once in
-    /// `setup` (after the app data dir is known); read on every request.
-    pub session: RwLock<String>,
-    /// Per-install device identity (P-256 keypair, `auth.rs`). When set,
-    /// requests carry REAL signed headers (method "b"); when absent the
-    /// client falls back to the v0.1.0 dummy headers.
+    /// Per-install device identity (P-256 keypair, `auth.rs`).
     pub identity: RwLock<Option<Arc<DeviceIdentity>>>,
+    /// Registered device session (token + expiry + clock offset).
+    device_session: RwLock<Option<DeviceSession>>,
+    /// App data dir, for persisting the device session.
+    app_data_dir: RwLock<Option<PathBuf>>,
+    /// Serialises registration so parallel first requests register once.
+    register_lock: tokio::sync::Mutex<()>,
 }
 
 impl ApiClient {
-    pub fn new(session: String) -> Self {
+    pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .expect("reqwest client builds");
         Self {
             client,
-            session: RwLock::new(session),
             identity: RwLock::new(None),
-        }
-    }
-
-    pub fn set_session(&self, session: String) {
-        if let Ok(mut guard) = self.session.write() {
-            *guard = session;
+            device_session: RwLock::new(None),
+            app_data_dir: RwLock::new(None),
+            register_lock: tokio::sync::Mutex::new(()),
         }
     }
 
     pub fn set_identity(&self, identity: Arc<DeviceIdentity>) {
         if let Ok(mut guard) = self.identity.write() {
             *guard = Some(identity);
+        }
+    }
+
+    /// Set the app data dir and load any persisted device session.
+    pub fn set_app_data_dir(&self, dir: PathBuf) {
+        if let Some(session) = DeviceSession::load(&dir) {
+            if session.is_valid(device::now_sec()) {
+                if let Ok(mut guard) = self.device_session.write() {
+                    *guard = Some(session);
+                }
+            }
+        }
+        if let Ok(mut guard) = self.app_data_dir.write() {
+            *guard = Some(dir);
         }
     }
 
@@ -72,8 +83,8 @@ impl ApiClient {
         self.identity().map(|i| i.installation_id.clone())
     }
 
-    /// `"signed"` when requests carry real ECDSA proofs, `"dummy"` when
-    /// no identity is loaded and the v0.1.0 fallback headers are used.
+    /// `"signed"` when a device identity is loaded (requests carry
+    /// real device-session proofs), `"dummy"` before setup finishes.
     pub fn headers_mode(&self) -> &'static str {
         if self.identity().is_some() {
             "signed"
@@ -82,58 +93,143 @@ impl ApiClient {
         }
     }
 
-    /// The four `X-AniStation-*` header values for one request:
-    /// `(session, request-id, time-millis, proof)`.
-    ///
-    /// With an identity loaded this is the real method-"b" signature:
-    /// Session = installation id, Request = fresh per-request UUID,
-    /// Time = epoch millis, Proof = base64(DER ECDSA signature of
-    /// `ANISTATION-REQUEST-1\n<request-id>\n<millis>`). Without one it
-    /// is the v0.1.0 dummy (session UUID in every field). The header
-    /// mapping is a best reconstruction — see `auth.rs`.
-    pub fn signed_headers(&self) -> (String, String, String, String) {
-        let identity = self.identity();
-        let session = identity
-            .as_ref()
-            .map(|i| i.installation_id.clone())
-            .unwrap_or_else(|| self.session());
+    /// True when a still-valid device session is held.
+    pub fn has_valid_session(&self) -> bool {
+        self.device_session
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .map(|s| s.is_valid(device::now_sec()))
+            .unwrap_or(false)
+    }
+
+    fn current_session(&self) -> Option<DeviceSession> {
+        self.device_session
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .filter(|s| s.is_valid(device::now_sec()))
+    }
+
+    /// A valid device session, registering (or re-registering) when
+    /// missing/expired. Registration is serialised; concurrent
+    /// callers share the result.
+    pub async fn ensure_session(&self) -> Result<DeviceSession, String> {
+        if let Some(session) = self.current_session() {
+            return Ok(session);
+        }
+        let _guard = self.register_lock.lock().await;
+        if let Some(session) = self.current_session() {
+            return Ok(session);
+        }
+        let identity = self
+            .identity()
+            .ok_or_else(|| "device identity not ready yet".to_string())?;
+        let session = device::register(&self.client, API_BASE, APP_USER_AGENT, &identity).await?;
+        if let Ok(dir) = self.app_data_dir.read() {
+            if let Some(dir) = dir.as_ref() {
+                session.save(dir);
+            }
+        }
+        if let Ok(mut guard) = self.device_session.write() {
+            *guard = Some(session.clone());
+        }
+        crate::log_msg("[anistation] device session registered");
+        Ok(session)
+    }
+
+    fn invalidate_session(&self) {
+        if let Ok(mut guard) = self.device_session.write() {
+            *guard = None;
+        }
+        if let Ok(dir) = self.app_data_dir.read() {
+            if let Some(dir) = dir.as_ref() {
+                DeviceSession::clear(dir);
+            }
+        }
+    }
+
+    /// One signed request attempt. `path` includes the query string;
+    /// the signed canonical covers method + path+query + body hash.
+    async fn signed_attempt(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        bearer: Option<&str>,
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        let session = self.ensure_session().await?;
+        let identity = self
+            .identity()
+            .ok_or_else(|| "device identity not ready yet".to_string())?;
+        let body_bytes = body
+            .map(|b| serde_json::to_vec(b).unwrap_or_default())
+            .unwrap_or_default();
+        let time_sec = device::now_sec() + session.clock_offset;
         let request_id = uuid::Uuid::new_v4().to_string();
-        let millis = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        let proof = match &identity {
-            Some(id) => id.sign_proof(&request_id, millis),
-            None => session.clone(),
-        };
-        (session, request_id, millis.to_string(), proof)
-    }
-
-    fn session(&self) -> String {
-        self.session.read().map(|g| g.clone()).unwrap_or_default()
-    }
-
-    /// GET `API_BASE + path` with the AniStation headers; unwrap the
-    /// `{"data": …}` envelope (or return the server's error message).
-    pub async fn get(&self, path: &str) -> Result<Value, String> {
-        let url = format!("{API_BASE}{path}");
-        let (session, request_id, time, proof) = self.signed_headers();
-        let resp = self
+        let canonical = device::request_canonical(
+            &session.token,
+            time_sec,
+            &request_id,
+            method.as_str(),
+            path,
+            &body_bytes,
+        );
+        let proof = device::sign_b64url(&identity, &canonical);
+        let mut req = self
             .client
-            .get(&url)
+            .request(method, format!("{API_BASE}{path}"))
             .header("User-Agent", APP_USER_AGENT)
-            .header("X-AniStation-Session", &session)
-            .header("X-AniStation-Time", &time)
+            .header("X-AniStation-Session", &session.token)
+            .header("X-AniStation-Time", time_sec.to_string())
             .header("X-AniStation-Request", &request_id)
-            .header("X-AniStation-Proof", &proof)
+            .header("X-AniStation-Proof", &proof);
+        if let Some(token) = bearer {
+            req = req.header("Authorization", format!("Bearer {token}"));
+        }
+        if body.is_some() {
+            req = req
+                .header("Content-Type", "application/json")
+                .body(body_bytes);
+        }
+        let resp = req
             .send()
             .await
             .map_err(|e| format!("request to {path} failed: {e}"))?;
         let status = resp.status();
-        let body: Value = resp
-            .json()
+        let text = resp.text().await.unwrap_or_default();
+        Ok((status, text))
+    }
+
+    /// Signed request with one re-register + retry on 401 (expired or
+    /// revoked device session). Returns `(status, body text)`.
+    pub async fn signed_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        bearer: Option<&str>,
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        let (status, text) = self
+            .signed_attempt(method.clone(), path, body.as_ref(), bearer)
+            .await?;
+        if status != reqwest::StatusCode::UNAUTHORIZED {
+            return Ok((status, text));
+        }
+        crate::log_msg("[anistation] device session rejected (401); re-registering");
+        self.invalidate_session();
+        self.signed_attempt(method, path, body.as_ref(), bearer)
             .await
-            .map_err(|e| format!("bad JSON from {path}: {e}"))?;
+    }
+
+    /// GET `API_BASE + path` signed; unwrap the `{"data": …}`
+    /// envelope (or return the server's error message).
+    pub async fn get(&self, path: &str) -> Result<Value, String> {
+        let (status, text) = self
+            .signed_request(reqwest::Method::GET, path, None, None)
+            .await?;
+        let body: Value =
+            serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))?;
         if !status.is_success() {
             return Err(body
                 .get("message")
@@ -149,6 +245,27 @@ impl ApiClient {
                 .to_string());
         }
         Ok(body.get("data").cloned().unwrap_or(Value::Null))
+    }
+
+    /// Signed JSON POST returning raw `(status, text)` — the auth
+    /// flow surfaces the server's own error message verbatim.
+    pub async fn post_json_raw(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        self.signed_request(reqwest::Method::POST, path, Some(body), None)
+            .await
+    }
+
+    /// Signed GET with a user Bearer token (profile), raw result.
+    pub async fn get_bearer_raw(
+        &self,
+        path: &str,
+        bearer: &str,
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        self.signed_request(reqwest::Method::GET, path, None, Some(bearer))
+            .await
     }
 }
 
@@ -260,12 +377,13 @@ pub async fn api_sources(
 #[tauri::command]
 pub async fn api_updates(state: State<'_, AppState>) -> Result<Value, String> {
     let url = format!(
-        "{API_BASE}/app/updates/check?currentVersionCode=8&platform=android&channel=prod&packageName=com.anistation.android&architecture=arm64-v8a"
+        "{API_BASE}/app/updates/check?currentVersionCode=9&platform=android&channel=prod&packageName=com.anistation.android&architecture=arm64-v8a"
     );
     let resp = state
         .api
         .client
         .get(&url)
+        .header("User-Agent", APP_USER_AGENT)
         .send()
         .await
         .map_err(|e| format!("updates check failed: {e}"))?;
@@ -453,17 +571,31 @@ pub async fn open_url(_app: AppHandle, url: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Live smoke test: the real home endpoint through the real client.
-    /// Ignored by default (needs network); run with
-    /// `cargo test -- --ignored`.
+    /// Live smoke test: the real home endpoint through the real
+    /// client with a registered device session (challenge → register
+    /// → signed home). This is the proof the v3.5.2 device
+    /// verification works end to end. Ignored by default (needs
+    /// network); run with `cargo test -- --ignored`.
     #[tokio::test]
     #[ignore]
-    async fn live_home_returns_rows() {
-        let api = ApiClient::new(uuid::Uuid::new_v4().to_string());
+    async fn live_home_with_device_session() {
+        use crate::auth::DeviceIdentity;
+        let dir = std::env::temp_dir().join("anistation-live-device-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let identity = DeviceIdentity::load_or_create(&dir);
+        let api = ApiClient::new();
+        api.set_app_data_dir(dir.clone());
+        api.set_identity(std::sync::Arc::new(identity));
+        assert_eq!(api.headers_mode(), "signed");
         let data = api
             .get("/v2/anime/home")
             .await
-            .expect("home endpoint works");
+            .expect("home endpoint works with device session");
+        assert!(api.has_valid_session(), "session registered + persisted");
+        assert!(
+            dir.join(crate::device::DEVICE_SESSION_FILE).exists(),
+            "session file written"
+        );
         let recent = data
             .get("recent")
             .and_then(|r| r.as_array())
@@ -471,39 +603,45 @@ mod tests {
         assert!(!recent.is_empty(), "home has recent items");
         let first = &recent[0];
         assert!(first.get("anilistId").is_some());
-        assert!(first.get("title").and_then(|t| t.get("romaji")).is_some());
+        // Signed search (query inside the canonical) also works.
+        let search = api
+            .get("/v2/anime/search?query=naruto&page=1&perPage=18")
+            .await
+            .expect("search endpoint works signed");
+        assert!(search.get("results").and_then(|r| r.as_array()).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Live smoke test: the real home endpoint through the real client
-    /// with REAL signed headers (device identity loaded, method "b").
-    /// This is the proof the signature change did not break the API:
-    /// the server checks header presence, not validity, so a real
-    /// ECDSA proof must still return 200. Ignored by default (needs
-    /// network); run with `cargo test -- --ignored`.
+    /// Live smoke test: Google sign-in start through the signed
+    /// client returns an authorizationUrl (the user's screenshot
+    /// error was this call 401ing). Ignored by default.
     #[tokio::test]
     #[ignore]
-    async fn live_home_with_signed_headers() {
+    async fn live_google_start_with_device_session() {
         use crate::auth::DeviceIdentity;
-        let dir = std::env::temp_dir().join("anistation-live-signed-test");
+        let dir = std::env::temp_dir().join("anistation-live-oauth-test");
         let _ = std::fs::remove_dir_all(&dir);
         let identity = DeviceIdentity::load_or_create(&dir);
-        let api = ApiClient::new(uuid::Uuid::new_v4().to_string());
-        api.set_identity(std::sync::Arc::new(identity.clone()));
-        assert_eq!(api.headers_mode(), "signed");
-        // The proof we send actually verifies under the device key.
-        let (session, request_id, time, proof) = api.signed_headers();
-        assert_eq!(session, identity.installation_id);
-        let millis: i64 = time.parse().expect("time is epoch millis");
-        assert!(identity.verify_proof(&request_id, millis, &proof));
-        let data = api
-            .get("/v2/anime/home")
+        let api = ApiClient::new();
+        api.set_app_data_dir(dir.clone());
+        api.set_identity(std::sync::Arc::new(identity));
+        let verifier = crate::auth::pkce_verifier();
+        let challenge = crate::auth::pkce_challenge(&verifier);
+        let (status, text) = api
+            .post_json_raw(
+                "/oauth/google/start",
+                serde_json::json!({ "challenge": challenge }),
+            )
             .await
-            .expect("home endpoint works with signed headers");
-        let recent = data
-            .get("recent")
-            .and_then(|r| r.as_array())
-            .expect("recent[]");
-        assert!(!recent.is_empty(), "home has recent items");
+            .expect("oauth start request sends");
+        assert!(status.is_success(), "oauth start status {status}: {text}");
+        let body: Value = serde_json::from_str(&text).expect("JSON answer");
+        let url = body
+            .get("data")
+            .and_then(|d| d.get("authorizationUrl"))
+            .and_then(|u| u.as_str())
+            .expect("authorizationUrl present");
+        assert!(url.starts_with("https://accounts.google.com/"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

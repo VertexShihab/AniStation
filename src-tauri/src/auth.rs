@@ -1,27 +1,17 @@
-//! Device identity, real signed headers, best-effort register, and
-//! Google sign-in (the app's own server browser flow — see below).
+//! Device identity and Google sign-in (the app's own server browser
+//! flow — see below).
 //!
-//! Background (see `../anistation/VIDEO_ANALYSIS.md` §15 and the Auth
-//! notes in `../anistation/API_MAP.md`): v0.1.0 sent *dummy*
-//! `X-AniStation-*` headers (one session UUID repeated in all four).
-//! The server currently only checks header *presence* (the challenge
-//! endpoint returns `enabled:false`), so dummy headers work — but the
-//! real app signs requests with a per-device P-256 (secp256r1) ECDSA
-//! key, method "b": the canonical string
-//! `ANISTATION-REQUEST-1\n<request-uuid>\n<timestamp-millis>`,
-//! signed SHA256withECDSA, DER-encoded, base64 in `X-AniStation-Proof`.
-//!
-//! This module implements that signing for real. The header mapping is
-//! a **best reconstruction** (the APK's signing helpers were not fully
-//! decompiled): Session = stable installation id, Time = epoch millis,
-//! Request = fresh per-request UUID, Proof = base64(DER signature).
+//! Device verification (APK v3.5.2, proven live 2026-12-26) lives
+//! in `device.rs`: challenge → register (P-256 key + self-signed
+//! cert + ECDSA proof) → signed `X-AniStation-*` headers on every
+//! request. This module owns the per-install P-256 keypair the
+//! proofs are signed with.
 //!
 //! HONEST LIMITS — do not fake:
-//! * The register body shape was never cracked (~30 probes, all 400
-//!   "Failed to read HTTP message"). The attempt in
-//!   `attempt_register_once` sends our best reconstruction
-//!   (`{"signedRequest":"<Registration JSON string>"}`) exactly once
-//!   and records the outcome; it never retries automatically.
+//! * Registration uses a software key, so the server marks the
+//!   session `hardwareVerified:false`; it still accepts it (proven
+//!   live). If the server ever requires hardware attestation, this
+//!   path stops working and the error will say so.
 //! * No cloud backup/sync account endpoints are known; the local
 //!   profile is the real account.
 //!
@@ -134,14 +124,12 @@
 //! (no keyring dependency), and it is a *device identity* key, not a
 //! user credential — it only ever signs request proofs.
 
-use crate::api::{ApiClient, AppState, API_BASE, APP_USER_AGENT};
+use crate::api::AppState;
 use base64::{
     engine::general_purpose::{STANDARD as B64_STD, URL_SAFE_NO_PAD as B64_URL_NOPAD},
     Engine as _,
 };
-use p256::ecdsa::{signature::Signer, Signature, SigningKey};
-#[cfg(test)]
-use p256::ecdsa::{signature::Verifier, VerifyingKey};
+use p256::ecdsa::{SigningKey, VerifyingKey};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -151,8 +139,6 @@ use tauri::{AppHandle, Manager, State};
 use tokio::sync::Mutex;
 
 pub const INSTALLATION_FILE: &str = "api-installation.json";
-pub const REGISTER_MARKER_FILE: &str = "auth_registered.json";
-pub const SESSION_FILE: &str = "auth_session.json";
 
 /// Google OAuth web client ID found in the APK. The desktop app no
 /// longer builds a Google auth URL itself (v0.4.3: the server builds
@@ -216,32 +202,25 @@ impl DeviceIdentity {
     pub fn verifying_key(&self) -> VerifyingKey {
         VerifyingKey::from(&self.signing_key)
     }
-    /// Canonical string for method "b" signing.
-    pub fn canonical_string(request_id: &str, timestamp_millis: i64) -> String {
-        format!("ANISTATION-REQUEST-1\n{request_id}\n{timestamp_millis}")
+
+    /// The P-256 signing key (device-session proofs, `device.rs`).
+    pub fn signing_key(&self) -> &SigningKey {
+        &self.signing_key
     }
 
-    /// Sign the canonical string for (`request_id`, `timestamp_millis`);
-    /// returns base64 (standard) of the DER-encoded ECDSA signature.
-    pub fn sign_proof(&self, request_id: &str, timestamp_millis: i64) -> String {
-        let canonical = Self::canonical_string(request_id, timestamp_millis);
-        let signature: Signature = self.signing_key.sign(canonical.as_bytes());
-        B64_STD.encode(signature.to_der().as_bytes())
+    /// Uncompressed SEC1 public point (65 bytes, `0x04 || X || Y`)
+    /// for the self-signed certificate in `device.rs`.
+    pub fn public_key_sec1(&self) -> Vec<u8> {
+        VerifyingKey::from(&self.signing_key)
+            .to_encoded_point(false)
+            .as_bytes()
+            .to_vec()
     }
 
-    /// Test-only: verify a proof produced by `sign_proof`.
+    /// Fresh identity for unit tests.
     #[cfg(test)]
-    pub fn verify_proof(&self, request_id: &str, timestamp_millis: i64, proof_b64: &str) -> bool {
-        let Ok(der) = B64_STD.decode(proof_b64) else {
-            return false;
-        };
-        let Ok(signature) = Signature::from_der(&der) else {
-            return false;
-        };
-        let canonical = Self::canonical_string(request_id, timestamp_millis);
-        self.verifying_key()
-            .verify(canonical.as_bytes(), &signature)
-            .is_ok()
+    pub fn generate_for_test() -> Self {
+        Self::generate().expect("key generates")
     }
 
     fn generate() -> Result<Self, String> {
@@ -599,149 +578,19 @@ fn register_browser_protocol() {
 }
 
 // ---------------------------------------------------------------------------
-// Best-effort register (once, background, never blocks startup)
-// ---------------------------------------------------------------------------
-
-/// Attempt `POST /app/auth/register` once, on first launch only. The
-/// body shape is uncracked, so this sends the best reconstruction and
-/// records the outcome in `auth_registered.json` — success or failure —
-/// and never retries automatically.
-pub async fn attempt_register_once(app: AppHandle) {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("anistation-desktop"));
-    let marker_path = dir.join(REGISTER_MARKER_FILE);
-    if marker_path.exists() {
-        return;
-    }
-    let outcome: (bool, String) = attempt_register(&app, &dir).await;
-    let (success, note) = outcome;
-    let marker = json!({
-        "attemptedAt": chrono::Utc::now().timestamp(),
-        "success": success,
-        "note": note,
-    });
-    if let Ok(text) = serde_json::to_string_pretty(&marker) {
-        let _ = tokio::fs::create_dir_all(&dir).await;
-        if let Err(e) = tokio::fs::write(&marker_path, text).await {
-            crate::log_msg(&format!(
-                "[anistation] could not write register marker: {e}"
-            ));
-        }
-    }
-    if success {
-        crate::log_msg("[anistation] auth register succeeded");
-    } else {
-        crate::log_msg(&format!(
-            "[anistation] auth register failed (recorded, will not retry): {note}"
-        ));
-    }
-}
-
-async fn attempt_register(app: &AppHandle, dir: &Path) -> (bool, String) {
-    let state = app.state::<AppState>();
-    let Some(identity) = state.api.identity() else {
-        return (false, "no device identity available".to_string());
-    };
-    let request_id = uuid::Uuid::new_v4().to_string();
-    let now_ms = chrono::Utc::now().timestamp_millis();
-    let proof = identity.sign_proof(&request_id, now_ms);
-    // Best reconstruction of the Registration model, serialised as the
-    // signed string inside {"signedRequest": "<string>"} (the APK
-    // contains the literal `{"signedRequest":"` prefix).
-    let signed_string = json!({
-        "challenge": null,
-        "proof": proof,
-        "requestId": request_id,
-        "appVersion": "3.5.1",
-        "manufacturer": "Desktop",
-        "osVersion": std::env::consts::OS,
-    })
-    .to_string();
-    let (session, req_id, time, req_proof) = state.api.signed_headers();
-    let resp = state
-        .api
-        .client
-        .post(format!("{API_BASE}/app/auth/register"))
-        .header("User-Agent", APP_USER_AGENT)
-        .header("X-AniStation-Session", session)
-        .header("X-AniStation-Time", time)
-        .header("X-AniStation-Request", req_id)
-        .header("X-AniStation-Proof", req_proof)
-        .json(&json!({ "signedRequest": signed_string }))
-        .send()
-        .await;
-    let resp = match resp {
-        Ok(r) => r,
-        Err(e) => return (false, format!("request failed: {e}")),
-    };
-    let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        let snippet: String = text.chars().take(300).collect();
-        return (false, format!("HTTP {status}: {snippet}"));
-    }
-    // 200: look for a SessionResponse token.
-    let body: Value = match serde_json::from_str(&text) {
-        Ok(v) => v,
-        Err(_) => return (false, "HTTP 200 but response was not JSON".to_string()),
-    };
-    let token = body
-        .get("data")
-        .and_then(|d| d.get("token"))
-        .or_else(|| body.get("token"))
-        .and_then(|t| t.as_str())
-        .map(|t| t.to_string());
-    match token {
-        Some(token) if !token.is_empty() => {
-            let session_file = json!({
-                "token": token,
-                "storedAt": chrono::Utc::now().timestamp(),
-            });
-            if let Ok(text) = serde_json::to_string_pretty(&session_file) {
-                let _ = tokio::fs::write(dir.join(SESSION_FILE), text).await;
-            }
-            (true, "registered; session token stored".to_string())
-        }
-        _ => (
-            false,
-            "HTTP 200 but no session token in response".to_string(),
-        ),
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
 
 /// `{ deviceId, registered, hasToken, headersMode: "signed"|"dummy" }`.
-/// `registered` is true only when the one-time register attempt
-/// succeeded; `hasToken` when a session token file exists.
+/// `registered`/`hasToken` are true when a still-valid device
+/// session is held (see `device.rs`).
 #[tauri::command]
-pub async fn auth_status(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("anistation-desktop"));
-    let registered = std::fs::read_to_string(dir.join(REGISTER_MARKER_FILE))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("success").and_then(|s| s.as_bool()))
-        .unwrap_or(false);
-    let has_token = std::fs::read_to_string(dir.join(SESSION_FILE))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| {
-            v.get("token")
-                .and_then(|t| t.as_str())
-                .map(|t| !t.is_empty())
-        })
-        .unwrap_or(false);
+pub async fn auth_status(state: State<'_, AppState>) -> Result<Value, String> {
+    let has_session = state.api.has_valid_session();
     Ok(json!({
         "deviceId": state.api.device_id().unwrap_or_default(),
-        "registered": registered,
-        "hasToken": has_token,
+        "registered": has_session,
+        "hasToken": has_session,
         "headersMode": state.api.headers_mode(),
     }))
 }
@@ -759,20 +608,6 @@ fn server_error_message(text: &str, status: reqwest::StatusCode) -> String {
         }
     }
     format!("AniStation's server refused the request (HTTP {status})")
-}
-
-/// A JSON POST to the AniStation API with the signed X-headers, like
-/// every other call in this module.
-fn authed_json(api: &ApiClient, path: &str, body: Value) -> reqwest::RequestBuilder {
-    let (session, req_id, time, req_proof) = api.signed_headers();
-    api.client
-        .post(format!("{API_BASE}{path}"))
-        .header("User-Agent", APP_USER_AGENT)
-        .header("X-AniStation-Session", session)
-        .header("X-AniStation-Time", time)
-        .header("X-AniStation-Request", req_id)
-        .header("X-AniStation-Proof", req_proof)
-        .json(&body)
 }
 
 /// Parse the browser callback the user pastes (or the OS hands back via
@@ -838,16 +673,11 @@ pub async fn auth_google_start(
     clear_attempt_file(&app);
     let verifier = pkce_verifier();
     let challenge = pkce_challenge(&verifier);
-    let resp = authed_json(
-        &state.api,
-        GOOGLE_START_PATH,
-        json!({ "challenge": challenge }),
-    )
-    .send()
-    .await
-    .map_err(|e| format!("could not reach AniStation's server to start Google sign-in: {e}"))?;
-    let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
+    let (status, text) = state
+        .api
+        .post_json_raw(GOOGLE_START_PATH, json!({ "challenge": challenge }))
+        .await
+        .map_err(|e| format!("could not reach AniStation's server to start Google sign-in: {e}"))?;
     if !status.is_success() {
         return Err(server_error_message(&text, status));
     }
@@ -1003,28 +833,26 @@ pub async fn auth_google_exchange(
             "error": "that link is from a different sign-in attempt — start Google sign-in again and use the fresh link.",
         }));
     }
-    let resp = authed_json(
-        &state.api,
-        GOOGLE_COMPLETE_PATH,
-        json!({
-            "state": attempt.state,
-            "ticket": ticket,
-            "verifier": attempt.verifier,
-            "timezone": system_timezone_id(),
-        }),
-    )
-    .send()
-    .await;
-    let resp = match resp {
-        Ok(r) => r,
+    let resp = state
+        .api
+        .post_json_raw(
+            GOOGLE_COMPLETE_PATH,
+            json!({
+                "state": attempt.state,
+                "ticket": ticket,
+                "verifier": attempt.verifier,
+                "timezone": system_timezone_id(),
+            }),
+        )
+        .await;
+    let (status, text) = match resp {
+        Ok(pair) => pair,
         Err(e) => {
             return Ok(
                 json!({ "ok": false, "error": format!("could not reach AniStation's server to finish the sign-in: {e}") }),
             );
         }
     };
-    let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
         return Ok(json!({ "ok": false, "error": server_error_message(&text, status) }));
     }
@@ -1057,23 +885,14 @@ pub async fn auth_google_exchange(
             json!({ "ok": false, "error": "AniStation's server finished the sign-in but sent back no session — try again." }),
         );
     }
-    // The profile lives behind /users/me (Bearer access token).
-    let (session, req_id, time, req_proof) = state.api.signed_headers();
+    // The profile lives behind /users/me (Bearer access token,
+    // plus the signed device headers like every API call).
     let me = state
         .api
-        .client
-        .get(format!("{API_BASE}{GOOGLE_ME_PATH}"))
-        .header("User-Agent", APP_USER_AGENT)
-        .header("Authorization", format!("Bearer {access_token}"))
-        .header("X-AniStation-Session", session)
-        .header("X-AniStation-Time", time)
-        .header("X-AniStation-Request", req_id)
-        .header("X-AniStation-Proof", req_proof)
-        .send()
+        .get_bearer_raw(GOOGLE_ME_PATH, &access_token)
         .await;
     let (name, email, picture, username) = match me {
-        Ok(r) if r.status().is_success() => {
-            let text = r.text().await.unwrap_or_default();
+        Ok((status, text)) if status.is_success() => {
             let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let user = body.get("data").cloned().unwrap_or(Value::Null);
             (
@@ -1137,43 +956,6 @@ pub async fn auth_google_revoke(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use p256::ecdsa::signature::Verifier;
-
-    #[test]
-    fn canonical_string_format() {
-        let request_id = uuid::Uuid::new_v4().to_string();
-        let ts = 1_764_000_000_123i64;
-        let canonical = DeviceIdentity::canonical_string(&request_id, ts);
-        assert!(canonical.starts_with("ANISTATION-REQUEST-1\n"));
-        let lines: Vec<&str> = canonical.split('\n').collect();
-        assert_eq!(lines.len(), 3);
-        assert_eq!(lines[0], "ANISTATION-REQUEST-1");
-        assert!(uuid::Uuid::parse_str(lines[1]).is_ok(), "line 2 is a uuid");
-        assert_eq!(lines[2], "1764000000123");
-        assert_eq!(lines[2].parse::<i64>().unwrap(), ts);
-    }
-
-    #[test]
-    fn sign_verify_roundtrip_with_fresh_key() {
-        let identity = DeviceIdentity::generate().expect("key generates");
-        let request_id = uuid::Uuid::new_v4().to_string();
-        let ts = chrono::Utc::now().timestamp_millis();
-        let proof = identity.sign_proof(&request_id, ts);
-        assert!(identity.verify_proof(&request_id, ts, &proof));
-        // Wrong timestamp / request must not verify.
-        assert!(!identity.verify_proof(&request_id, ts + 1, &proof));
-        assert!(!identity.verify_proof(&uuid::Uuid::new_v4().to_string(), ts, &proof));
-        // The proof is base64 DER: decodes and parses as a DER signature.
-        let der = B64_STD.decode(&proof).expect("proof is base64");
-        let signature = Signature::from_der(&der).expect("proof is DER");
-        assert!(identity
-            .verifying_key()
-            .verify(
-                DeviceIdentity::canonical_string(&request_id, ts).as_bytes(),
-                &signature
-            )
-            .is_ok());
-    }
 
     #[test]
     fn pkce_rfc7636_appendix_b_vector() {
@@ -1299,11 +1081,9 @@ mod tests {
         let second = DeviceIdentity::load_or_create(&dir);
         assert_eq!(first.installation_id, second.installation_id);
         assert_eq!(first.key_alias(), second.key_alias());
-        // Same key: a proof from one verifies under the other's key.
-        let request_id = uuid::Uuid::new_v4().to_string();
-        let ts = 1_764_000_000_000i64;
-        let proof = first.sign_proof(&request_id, ts);
-        assert!(second.verify_proof(&request_id, ts, &proof));
+        // Same key across loads: identical public point.
+        assert_eq!(first.public_key_sec1(), second.public_key_sec1());
+        assert_eq!(first.public_key_sec1().len(), 65);
         // Corrupt file -> fresh identity (new id), never a crash.
         std::fs::write(dir.join(INSTALLATION_FILE), "not json at all").unwrap();
         let third = DeviceIdentity::load_or_create(&dir);

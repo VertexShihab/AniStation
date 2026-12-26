@@ -30,8 +30,10 @@ from the APK analysis and the verified live API map in `../anistation/`
 | v0.5.4 | 2026-12-04 | Subtitle style redesigned to the compact segmented panel (Size S/M/L/XL bar, colour circles, Outline, Backdrop — old saved styles migrated); download total fixed (was always 0 B / 0%, downloads were never stuck) + per-segment retry + live progress; download pause/resume (segment-granularity); app icon rounded like AniFam's, same hexagon-A artwork |
 | v0.5.5 | 2026-12-26 | New UI: AniFam glass sidebar (208px, collapse to 68px rail, Ctrl+B), Seanime-style design everywhere else, light + dark themes, accent colour presets, details banner page, Seanime player chrome; AniFam in-app update system (redirect check, cache/backoff, resume download, SHA-256 verify, installer launch); RVX aspect modes: Fit (default, no cut) / Stretch / Crop (labelled, edges cut) + preset frames, aspect button + A key cycle with toast; buffering (bigger buffer, stall watchdog, failover to next server, segment prefetch); Next/Previous work from downloaded episodes offline, series end starts another series; whole-app optimization; F11 whole-app fullscreen with size/position restore (F stays player-only) |
 
+| v0.5.6 | 2026-12-26 | Device-verification fix for APK v3.5.2: challenge fetch, P-256 device registration, signed API requests (session token, clock offset, re-register on 401/expiry, startup warm-up) — Google sign-in and content API restored after the upstream gate |
+
 Releases live at
-https://github.com/VertexShihab/AniStation/releases — v0.5.5 is
+https://github.com/VertexShihab/AniStation/releases — v0.5.6 is
 the latest release.
 Full per-version detail is in git history, not here.
 
